@@ -8,14 +8,14 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Node.js 
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Express instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../manual-instrumentation/express/) for logs support |
+| **Logs** | ✅ | pino log records via `@opentelemetry/instrumentation-pino`, correlated with traces |
 
 ## Prerequisites
 
-- Node.js 14+ installed
+- Node.js 22.15+ installed (required by the current OpenTelemetry JS packages; Node.js 26 LTS recommended)
 - npm or yarn
 - Sematext Agent running on localhost
-- Sematext Apps created (Tracing, Monitoring)
+- Sematext Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -31,13 +31,14 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=my-nodejs-app
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-**Note**: Traces use port 4338, metrics use port 4318.
+**Note**: Traces use port 4338, metrics use port 4318, logs use port 4328. The example uses the OTLP/HTTP protobuf exporters (`@opentelemetry/exporter-*-otlp-proto`).
 
 ### 3. Install Sematext Agent (if not already installed)
 
@@ -51,12 +52,13 @@ sudo systemctl status sematext-agent
 
 ### 4. Configure Sematext Agent
 
-**Enable OpenTelemetry with traces and metrics:**
+**Enable OpenTelemetry with traces, metrics and logs:**
 
 ```bash
-# Enable traces and metrics individually
+# Enable traces, metrics and logs individually
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type traces
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type metrics
+sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type logs
 ```
 
 **Configure token group with your Sematext App tokens:**
@@ -73,6 +75,12 @@ sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
   --token-group "my-otel-group" \
   --type metrics \
   --token "YOUR_MONITORING_TOKEN"
+
+# Add logs token
+sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
+  --token-group "my-otel-group" \
+  --type logs \
+  --token "YOUR_LOGS_TOKEN"
 ```
 
 Get your tokens from each App in Sematext Cloud.
@@ -119,8 +127,7 @@ curl http://localhost:8080/error
 
 1. **Traces**: Open your Sematext Tracing App to see distributed traces
 2. **Metrics**: Open your Sematext Monitoring App to see HTTP metrics
-
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/express/).
+3. **Logs**: Open your Sematext Logs App to see the application's pino log records
 
 ## How Auto-Instrumentation Works
 
@@ -130,10 +137,11 @@ The `@opentelemetry/auto-instrumentations-node` package automatically instrument
 
 - **HTTP/HTTPS**: Incoming and outgoing HTTP requests
 - **Express**: Route handlers and middleware
+- **pino**: Each log record is also sent as an OTLP log, with `trace_id` and `span_id` of the active span
 
-No code changes required in your application logic!
+No code changes required in your application logic beyond using a supported logger (pino, winston or bunyan).
 
-**Note**: Logs are not automatically sent via OTLP in auto-instrumentation. Console.log statements are written to stdout but not sent to Sematext. For logs support with OTLP export, use [manual instrumentation](../../manual-instrumentation/express/).
+**Note**: Plain `console.log` output is not captured. It goes to stdout only.
 
 ### Configuration
 
@@ -143,14 +151,19 @@ OpenTelemetry configuration is in `otel-config.js`:
 const sdk = new NodeSDK({
     resource,
     traceExporter,
+    metricReaders: [metricReader],
+    logRecordProcessors: [new BatchLogRecordProcessor({ exporter: logExporter })],
     instrumentations: [
         getNodeAutoInstrumentations({
             '@opentelemetry/instrumentation-http': { enabled: true },
             '@opentelemetry/instrumentation-express': { enabled: true },
+            '@opentelemetry/instrumentation-pino': { enabled: true },
         }),
     ],
 });
 ```
+
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are read by the SDK and override the fallback service name and version set in `otel-config.js`. The metrics export interval follows `OTEL_METRIC_EXPORT_INTERVAL` (default 60000 ms).
 
 ### Adding Custom Attributes
 
@@ -184,10 +197,12 @@ if (span) {
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `nodejs-express-auto` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338` | OTLP endpoint for traces |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318` | OTLP endpoint for metrics |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Resource attributes, including the service version |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces (used as is) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics (used as is) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs (used as is) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol (the example uses the protobuf exporters) |
+| `OTEL_METRIC_EXPORT_INTERVAL` | No | `60000` | Metrics export interval in milliseconds |
 | `PORT` | No | `8080` | Application port |
 
 ## Enabling Additional Instrumentations
@@ -209,13 +224,7 @@ instrumentations: [
 ],
 ```
 
-Then install the required packages:
-
-```bash
-npm install @opentelemetry/instrumentation-mongodb \
-            @opentelemetry/instrumentation-pg \
-            @opentelemetry/instrumentation-redis
-```
+These instrumentations ship with `@opentelemetry/auto-instrumentations-node`, so no extra OpenTelemetry package is needed. They only produce spans once your app uses the matching client library (`mongodb`, `pg`, `redis`).
 
 ## Troubleshooting
 
@@ -245,7 +254,7 @@ npm start
 
 ### Logs Not Appearing
 
-Auto-instrumentation does not support OTLP log export. Console.log statements are written to stdout only. For logs with OTLP export, use [manual instrumentation](../../manual-instrumentation/express/).
+Only records written through a supported logger (pino, winston, bunyan) are sent as OTLP logs. `console.log` output goes to stdout only. Check that `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` points at port 4328 and that the agent has a logs token in the token group.
 
 ## Next Steps
 

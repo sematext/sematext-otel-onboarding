@@ -1,7 +1,7 @@
 # Sematext Agent + Go Gin app instrumented at compile time by otelc.
 #
 # The app ships OTLP/HTTP to the local Sematext Agent, which forwards to
-# Sematext Cloud. Tokens are read from a .env file in this directory — copy
+# Sematext Cloud. Tokens are read from a .env file in this directory: copy
 # .env.example to .env and fill in your values. Never commit .env.
 
 services:
@@ -46,21 +46,21 @@ services:
       context: .
       args:
         # Pin the otelc release used to instrument the build.
-        OTELC_VERSION: v1.0.1
+        OTELC_VERSION: v1.3.0
     ports:
       - "8090:8090"
     environment:
-      # Service identity — this is what groups telemetry in Sematext.
+      # Service identity: this is what groups telemetry in Sematext.
       - OTEL_SERVICE_NAME=go-gin-docker-otelc
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment=development
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=development
 
       # The Sematext Agent listens on a different port per signal, so each
-      # signal needs its own endpoint. These are absolute URLs: per-signal
-      # endpoints are posted to verbatim, with no /v1/<signal> path appended.
+      # signal needs its own endpoint. Per-signal endpoints are full URLs: they
+      # are posted to verbatim, so each one includes its /v1/<signal> path.
       # (Only the generic OTEL_EXPORTER_OTLP_ENDPOINT gets a path appended.)
-      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338
-      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318
-      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
       - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
       # otelc emits its own diagnostic logs at this level (debug|info|warn|error).

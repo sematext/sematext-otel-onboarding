@@ -208,7 +208,7 @@ def error():
 
     with tracer.start_as_current_span('error-operation') as span:
         try:
-            emit_log('warn', 'Error endpoint called - throwing intentional error',
+            emit_log('warning', 'Error endpoint called - throwing intentional error',
                      endpoint='/error', test=True)
 
             span.set_attributes({

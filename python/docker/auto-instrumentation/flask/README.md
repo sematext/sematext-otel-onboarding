@@ -8,13 +8,13 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Python F
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Flask instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../manual-instrumentation/flask/) for logs support |
+| **Logs** | ✅ | Python `logging` records exported via `opentelemetry-instrumentation-logging` |
 
 ## Prerequisites
 
 - Docker installed
 - Docker Compose installed
-- Sematext Cloud account with Apps created (Tracing, Monitoring)
+- Sematext Cloud account with Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -35,6 +35,7 @@ Edit `docker-compose.yaml` and update:
 **App Tokens** - Replace with your actual Sematext App tokens:
 ```yaml
 - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
+- OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=your-logs-token
 - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=your-traces-token
 - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
 ```
@@ -100,8 +101,9 @@ docker-compose logs -f sematext-agent
 
 1. **Traces**: Open your Sematext Tracing App
 2. **Metrics**: Open your Sematext Monitoring App
+3. **Logs**: Open your Sematext Logs App
 
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/flask/).
+Logs are exported through `opentelemetry-instrumentation-logging`: it attaches an OTLP handler to the root logger, and `opentelemetry-distro` defaults `OTEL_LOGS_EXPORTER=otlp`. Records written with the standard `logging` module (as `app.py` does) are sent to the logs endpoint; `print()` output is not.
 
 ## Docker Compose Architecture
 
@@ -127,15 +129,19 @@ python-app:
     - "8080:8080"
   environment:
     - OTEL_SERVICE_NAME=python-flask-docker-auto
-    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338
-    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318
+    - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+    - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
+    - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
   depends_on:
     - sematext-agent
 ```
 
 **Key points:**
 - Uses service name `sematext-agent` (Docker DNS resolution)
-- Traces sent to port 4338, metrics to port 4318
+- Traces sent to port 4338, metrics to port 4318, logs to port 4328 (per-signal endpoints are used as-is, so each carries its `/v1/<signal>` path)
+- `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` is required: `opentelemetry-distro` otherwise defaults to gRPC
 - Depends on agent starting first
 - Exposes port 8080 to host
 
@@ -148,10 +154,14 @@ sematext-agent:
   image: sematext/agent:latest-4
   environment:
     - OTEL_ENABLED=true
+    - OTEL_LOGS_ENABLED=true
+    - OTEL_TRACES_ENABLED=true
     - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
   ports:
     - "4317:4317"  # Metrics gRPC
     - "4318:4318"  # Metrics HTTP
+    - "4327:4327"  # Logs gRPC
+    - "4328:4328"  # Logs HTTP
     - "4337:4337"  # Traces gRPC
     - "4338:4338"  # Traces HTTP
 ```
@@ -161,7 +171,7 @@ sematext-agent:
 The application uses a lightweight Python image:
 
 ```dockerfile
-FROM python:3.11-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 
@@ -176,7 +186,7 @@ CMD ["opentelemetry-instrument", "python", "app.py"]
 ```
 
 **Key points:**
-- Uses `python:3.11-slim` for smaller image size
+- Uses `python:3.14-slim` for smaller image size (OpenTelemetry 1.46 requires Python 3.10+)
 - Installs OpenTelemetry auto-instrumentation packages
 - Uses `opentelemetry-instrument` wrapper to automatically instrument the app
 - No code changes required for basic instrumentation
@@ -194,6 +204,9 @@ The OpenTelemetry auto-instrumentation automatically instruments:
 - **Requests**: Outgoing HTTP calls (if using requests library)
 - **urllib**: HTTP client operations
 - **Database drivers**: SQLAlchemy, psycopg2, etc. (if used)
+
+### Logs
+- **Python logging**: `logging` records exported as OTLP logs by `opentelemetry-instrumentation-logging`
 
 ### Traces
 - **Spans**: Automatic span creation for each HTTP request
@@ -223,9 +236,11 @@ docker-compose up -d
 | Variable | Value | Description |
 |----------|-------|-------------|
 | `OTEL_SERVICE_NAME` | `python-flask-docker-auto` | Service identifier |
-| `OTEL_SERVICE_VERSION` | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338` | Traces endpoint (Docker DNS) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318` | Metrics endpoint (Docker DNS) |
+| `OTEL_RESOURCE_ATTRIBUTES` | `service.version=1.0.0` | Resource attributes (service version) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338/v1/traces` | Traces endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318/v1/metrics` | Metrics endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://sematext-agent:4328/v1/logs` | Logs endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | OTLP protocol (the distro defaults to gRPC otherwise) |
 | `PORT` | `8080` | Application port |
 
 ### Agent Container
@@ -234,6 +249,7 @@ docker-compose up -d
 |----------|-------|-------------|
 | `OTEL_ENABLED` | `true` | Enable OpenTelemetry |
 | `OTEL_METRICS_ENABLED` | `true` | Enable metrics (port 4318) |
+| `OTEL_LOGS_ENABLED` | `true` | Enable logs (port 4328) |
 | `OTEL_TRACES_ENABLED` | `true` | Enable traces (port 4338) |
 | `OTEL_MY_TOKEN_GROUP_*` | Token values | Sematext App tokens |
 
@@ -290,7 +306,7 @@ docker-compose up -d --build
 
 4. **Test connectivity**:
    ```bash
-   docker-compose exec python-app curl -v http://sematext-agent:4338
+   docker-compose exec python-app python -c "import socket; socket.create_connection(('sematext-agent', 4338), 3); print('ok')"
    ```
 
 ### Application Won't Start
@@ -350,13 +366,15 @@ Don't hardcode tokens in docker-compose.yaml. Use Docker secrets or environment 
 ```bash
 # Create .env file (add to .gitignore!)
 MONITORING_TOKEN=your-monitoring-token
+LOGS_TOKEN=your-logs-token
 TRACES_TOKEN=your-traces-token
 ```
 
 ```yaml
-# In docker-compose.yaml
+# In docker-compose.yaml (sematext-agent service)
 environment:
   - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=${MONITORING_TOKEN}
+  - OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=${LOGS_TOKEN}
   - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=${TRACES_TOKEN}
 ```
 
@@ -385,7 +403,7 @@ Add Docker health checks:
 python-app:
   # ... other config ...
   healthcheck:
-    test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
     interval: 30s
     timeout: 10s
     retries: 3
@@ -398,7 +416,7 @@ For production, use Gunicorn instead of Flask's development server:
 
 **Update requirements.txt:**
 ```
-gunicorn==21.2.0
+gunicorn==27.0.1
 ```
 
 **Update Dockerfile CMD:**
@@ -415,14 +433,14 @@ CMD ["opentelemetry-instrument", "gunicorn", "-b", "0.0.0.0:8080", "app:app"]
 | **Control** | Limited | Full control |
 | **Span Attributes** | Automatic | Custom attributes |
 | **Metrics** | HTTP metrics only | Custom metrics |
-| **Logs** | Not supported | Full OTLP logs support |
+| **Logs** | Python `logging` records | Full OTLP logs support |
 | **Best For** | Quick setup, standard apps | Custom logic, specific needs |
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes example](../../kubernetes/auto-instrumentation/flask/)
+- **Deploy to Kubernetes**: See [Kubernetes example](../../../kubernetes/auto-instrumentation/flask/)
 - **Add databases**: Extend docker-compose with PostgreSQL, MongoDB, etc.
-- **Try manual instrumentation**: See [Manual Docker example](../manual-instrumentation/flask/)
+- **Try manual instrumentation**: See [Manual Docker example](../../manual-instrumentation/flask/)
 
 ## Resources
 

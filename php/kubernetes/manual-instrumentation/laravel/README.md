@@ -8,7 +8,7 @@ This example demonstrates manual OpenTelemetry instrumentation for a PHP Laravel
 |--------|-----------|-------|
 | **Traces** | ✅ | Manual span creation with custom attributes |
 | **Metrics** | ✅ | Custom metrics (counters, histograms, gauges) |
-| **Logs** | ✅ | Full OTLP logs export with trace correlation |
+| **Logs** | ✅ | OTLP log records emitted through the SDK LoggerProvider, with trace correlation |
 
 ## Prerequisites
 
@@ -60,13 +60,22 @@ docker build -t php-laravel-k8s-manual:latest .
 minikube image load php-laravel-k8s-manual:latest
 ```
 
-### 5. Deploy Application
+### 5. Create the Laravel App Key Secret
+
+The Deployment reads `APP_KEY` from a Secret. Generate your own key:
+
+```bash
+kubectl create secret generic php-laravel-k8s-manual \
+  --from-literal=app-key="base64:$(openssl rand -base64 32)"
+```
+
+### 6. Deploy Application
 
 ```bash
 kubectl apply -f deployment.yaml
 ```
 
-### 6. Verify Deployment
+### 7. Verify Deployment
 
 ```bash
 # Check pod status
@@ -76,7 +85,7 @@ kubectl get pods -l app=php-laravel-k8s-manual
 kubectl logs -l app=php-laravel-k8s-manual -f
 ```
 
-### 7. Test the Application
+### 8. Test the Application
 
 ```bash
 # Port-forward to access locally
@@ -89,7 +98,7 @@ curl http://localhost:8080/slow
 curl http://localhost:8080/error
 ```
 
-### 8. View in Sematext Cloud
+### 9. View in Sematext Cloud
 
 1. **Traces**: Open your Sematext Tracing App - see custom spans with nested operations
 2. **Metrics**: Open your Sematext Monitoring App - view custom metrics
@@ -99,23 +108,27 @@ curl http://localhost:8080/error
 
 ### Deployment Manifest
 
-The `deployment.yaml` includes all three OTLP endpoints:
+The `deployment.yaml` includes all three OTLP endpoints, plus the service version and Kubernetes metadata as resource attributes:
 
 ```yaml
 env:
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: "service.version=1.0.0,service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
+
+The Helm release `sematext-agent` in namespace `sematext` creates the Service `sematext-agent`. `OtelConfig.php` uses each per-signal endpoint as-is, so it includes the `/v1/<signal>` path.
 
 ### Key Differences from Auto-Instrumentation
 
-- Includes logs endpoint (port 4328)
-- Includes `OTEL_SERVICE_NAMESPACE` from Kubernetes metadata
-- `OtelConfig.php` configures TracerProvider, MeterProvider, and LoggerProvider
+- No `ext-opentelemetry` extension and no `opentelemetry-auto-laravel`: only the manual spans are created
+- `OtelConfig.php` configures TracerProvider, MeterProvider, and LoggerProvider; the resource comes from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`, with the values in the code as fallbacks only
+- `DemoController::emitLog()` emits OTel log records through the LoggerProvider
 
 ## Common Tasks
 
@@ -148,6 +161,7 @@ kubectl rollout restart deployment/php-laravel-k8s-manual
 
 ```bash
 kubectl delete -f deployment.yaml
+kubectl delete secret php-laravel-k8s-manual
 ```
 
 ## Troubleshooting
@@ -163,6 +177,7 @@ kubectl delete -f deployment.yaml
    ```bash
    kubectl get events --sort-by='.lastTimestamp'
    ```
+   `CreateContainerConfigError` with `secret "php-laravel-k8s-manual" not found` means step 5 was skipped.
 
 3. **Check image availability in Minikube**:
    ```bash
@@ -183,14 +198,14 @@ kubectl delete -f deployment.yaml
 
 3. **Test connectivity to agent**:
    ```bash
-   kubectl exec -it <pod-name> -- curl -s http://st-agent-sematext-agent.sematext.svc.cluster.local:4338
+   kubectl exec -it <pod-name> -- curl -s http://sematext-agent.sematext.svc.cluster.local:4338
    ```
 
 ### DNS Resolution Issues
 
 ```bash
-kubectl run -it --rm debug --image=busybox --restart=Never -- \
-  nslookup st-agent-sematext-agent.sematext.svc.cluster.local
+kubectl run -it --rm debug --image=busybox:1.37 --restart=Never -- \
+  nslookup sematext-agent.sematext.svc.cluster.local
 ```
 
 ## Next Steps

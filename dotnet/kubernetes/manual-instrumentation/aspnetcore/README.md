@@ -118,11 +118,11 @@ spec:
         - name: OTEL_SERVICE_NAME
           value: "dotnet-aspnetcore-k8s-manual"
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
         - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 **Service:**
@@ -152,17 +152,19 @@ env:
 Uses Kubernetes DNS for traces, metrics, and logs:
 ```yaml
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 Format: `http://<service-name>.<namespace>.svc.cluster.local:<port>`
-- Traces port: 4338 (HTTP)
-- Metrics port: 4318 (HTTP)
-- Logs port: 4328 (HTTP)
+- Traces port: 4338 (HTTP), path `/v1/traces`
+- Metrics port: 4318 (HTTP), path `/v1/metrics`
+- Logs port: 4328 (HTTP), path `/v1/logs`
+
+Each per-signal endpoint is used verbatim, so it must include the `/v1/<signal>` path.
 
 **3. Health Checks**
 ```yaml
@@ -267,7 +269,7 @@ catch (Exception ex)
 
 The `Services/OpenTelemetryConfig.cs` file configures:
 
-1. **Resource Attributes**: Service name, version, and namespace
+1. **Resource Attributes**: `service.name` from `OTEL_SERVICE_NAME` and other attributes (such as `service.version` and `k8s.namespace.name`) from `OTEL_RESOURCE_ATTRIBUTES`, with hardcoded fallbacks
 2. **Tracing**: ASP.NET Core and HTTP client instrumentation
 3. **Metrics**: Custom and runtime metrics
 4. **Logging**: OTLP log export with trace correlation
@@ -358,7 +360,7 @@ kubectl delete -f deployment.yaml
 
 3. **Test connectivity to agent**:
    ```bash
-   kubectl exec -it <pod-name> -- curl -v http://st-agent-sematext-agent.sematext.svc.cluster.local:4338
+   kubectl exec -it <pod-name> -- curl -v http://sematext-agent.sematext.svc.cluster.local:4338
    ```
 
 4. **Check agent configuration**:
@@ -371,7 +373,7 @@ kubectl delete -f deployment.yaml
 ```bash
 # Test DNS resolution
 kubectl run -it --rm debug --image=busybox --restart=Never -- \
-  nslookup st-agent-sematext-agent.sematext.svc.cluster.local
+  nslookup sematext-agent.sematext.svc.cluster.local
 ```
 
 Expected output should show the agent service IP.
@@ -425,7 +427,9 @@ kind: ConfigMap
 metadata:
   name: otel-config
 data:
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ---
 # In Deployment
 envFrom:

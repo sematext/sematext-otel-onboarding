@@ -1,10 +1,10 @@
 # Go Gin - eBPF Auto-Instrumentation with OBI (Docker)
 
-Zero-code tracing and metrics for a Go Gin service using [OpenTelemetry eBPF Instrumentation (OBI)](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation) — the OpenTelemetry project's eBPF agent, which instruments the process from outside with no instrumentation code in the request path.
+Zero-code tracing and metrics for a Go Gin service using [OpenTelemetry eBPF Instrumentation (OBI)](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation), the OpenTelemetry project's eBPF agent, which instruments the process from outside with no instrumentation code in the request path.
 
-> **⚠️ OBI is v0 / in development.** Upstream documents breaking changes between minor releases and advises pinning exact versions. This example pins `v0.10.0`. Review the [OBI release notes](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/releases) before upgrading, and treat this path as experimental for production use.
+> **Pinned to OBI `v1.0.1`**, configured with the Config v2 schema ([`obi-config.yaml`](obi-config.yaml)). OBI 1.x guarantees compatibility for its documented configuration and stable telemetry within the v1 release line. Review the [OBI release notes](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/releases) before upgrading.
 
-> **Linux only.** OBI loads eBPF programs into the host kernel and requires a privileged container. It does **not** work on Docker Desktop for macOS or Windows. If you are on either, or cannot run privileged containers, use the [manual instrumentation example](../../manual-instrumentation/gin/) instead — it runs anywhere and produces richer telemetry.
+> **Linux only.** OBI loads eBPF programs into the host kernel and requires a privileged container. It does **not** work on Docker Desktop for macOS or Windows. If you are on either, or cannot run privileged containers, use the [manual instrumentation example](../../manual-instrumentation/gin/) instead: it runs anywhere and produces richer telemetry.
 
 ## Telemetry Data
 
@@ -12,7 +12,7 @@ Zero-code tracing and metrics for a Go Gin service using [OpenTelemetry eBPF Ins
 |--------|-----------|-------|
 | **Traces** | ✅ | HTTP-boundary spans from OBI (method, route, status, duration) |
 | **Metrics** | ✅ | RED metrics (rate, errors, duration) and span metrics from OBI |
-| **Logs** | ⚠️ | Not from OBI. The app exports its own logs via the OTel SDK — see the caveat below |
+| **Logs** | ⚠️ | Not from OBI. The app exports its own logs via the OTel SDK. See the caveat below |
 
 ### Trade-offs versus manual instrumentation
 
@@ -24,15 +24,15 @@ Zero-code tracing and metrics for a Go Gin service using [OpenTelemetry eBPF Ins
 | Requires rebuilding the binary | ❌ | ✅ | ✅ |
 | Span depth | HTTP boundary only | Route-aware + library spans | Nested spans, DB calls, internal steps |
 | Log↔trace correlation | ❌ (see below) | ⚠️ partial | ✅ |
-| Upstream stability | v0, breaking changes expected | v1.x | Stable (OTel Go SDK v1.x) |
+| Upstream stability | v1.x | v1.x | Stable (OTel Go SDK v1.x) |
 
-If you can rebuild the application, [otelc](../../compile-instrumentation/gin/) is usually the better zero-code option — richer spans, no privileged container, and it runs on macOS and Windows. OBI's advantage is that it needs no rebuild at all.
+If you can rebuild the application, [otelc](../../compile-instrumentation/gin/) is usually the better zero-code option: richer spans, no privileged container, and it runs on macOS and Windows. OBI's advantage is that it needs no rebuild at all.
 
 **The log correlation caveat**: OBI builds spans inside the kernel, so they never appear in the application's Go context. Log records exported by the app therefore have no `trace_id` and **cannot be correlated with OBI's traces**. This is structural to mixing kernel-side tracing with application-side logging, not a configuration mistake.
 
 ## How It Works
 
-OBI attaches eBPF probes to the Go binary via a shared PID namespace, decodes HTTP traffic at the kernel level, and exports OTLP directly to Sematext.
+OBI attaches eBPF probes to the Go binary via a shared PID namespace, decodes HTTP traffic at the kernel level, and exports OTLP directly to the Sematext managed OTLP endpoint (no Sematext Agent in this example).
 
 ```
 ┌──────────────────────────────────────────┐
@@ -50,7 +50,7 @@ OBI attaches eBPF probes to the Go binary via a shared PID namespace, decodes HT
 └──────────────────────────────────────────┘
 ```
 
-The app **does** include the OpenTelemetry log SDK (see [`main.go`](main.go)) — only traces and metrics require no code.
+The app **does** include the OpenTelemetry log SDK (see [`main.go`](main.go)); only traces and metrics require no code.
 
 ## Prerequisites
 
@@ -82,8 +82,8 @@ docker compose up -d --build
 ```
 
 Two containers start:
-- **go-app** — the Gin server (no tracing/metrics code; log SDK only)
-- **obi** — the eBPF agent instrumenting go-app
+- **go-app**: the Gin server (no tracing/metrics code; log SDK only)
+- **obi**: the eBPF agent instrumenting go-app
 
 ### 3. Generate traffic
 
@@ -102,24 +102,29 @@ curl http://localhost:8090/error
 
 ## Configuration
 
-OBI splits configuration into two families, which is easy to trip over:
+OBI is configured with [`obi-config.yaml`](obi-config.yaml), written in the **Config v2** schema: a standard OpenTelemetry declarative configuration document (`file_format: "1.0"`, `tracer_provider`, `meter_provider`, `log_level`) with OBI-specific settings under `extensions.obi`. Under Config v2, `OTEL_EBPF_*` and `OTEL_EXPORTER_OTLP_*_ENDPOINT` variables only take effect where the file references them as `${VAR:-fallback}`; the exception is the exporter header variables, which OBI reads directly. See the upstream [Config v2 reference](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.1/devdocs/config/version-2.0/config-v2.md) and [v1 to v2 migration guide](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.1/devdocs/config/version-2.0/migration.md).
 
-- **`OTEL_EBPF_*`** — OBI's own behaviour (target selection, log level, config path)
-- **`OTEL_EXPORTER_OTLP_*`** — export destination, using the *standard* OpenTelemetry variables
+| Setting | Where |
+|---|---|
+| Target process | `extensions.obi.capture.rules`: include the process listening on `${OTEL_EBPF_OPEN_PORT:-8090}`; `default_action: exclude` ignores everything else |
+| Traces export | `tracer_provider`: OTLP/HTTP protobuf to `${SEMATEXT_OTLP_ENDPOINT}/v1/traces` |
+| Metrics export | `meter_provider`: OTLP/HTTP protobuf to `${SEMATEXT_OTLP_ENDPOINT}/v1/metrics` |
+| Metric families | `extensions.obi.capture.metrics.features`: `application` (RED) and `application_span_otel` (span metrics) |
+| OBI log level | `log_level: ${OTEL_EBPF_LOG_LEVEL:-info}` |
 
 Set in [`docker-compose.yaml`](docker-compose.yaml), sourced from `.env`:
 
 | Variable | Applies to | Description |
 |----------|-----------|-------------|
-| `OTEL_EBPF_OPEN_PORT` | obi | Target app's listening port — how OBI finds the process |
 | `OTEL_EBPF_CONFIG_PATH` | obi | Path to [`obi-config.yaml`](obi-config.yaml) |
+| `OTEL_EBPF_OPEN_PORT` | obi | Target app's listening port (substituted into the capture rule) |
 | `OTEL_EBPF_LOG_LEVEL` | obi | `info` by default; set `debug` when troubleshooting |
-| `OTEL_SERVICE_NAME` | both | Service identity in Sematext — same value for both containers |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | obi | Sematext managed OTLP receiver for your region |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | obi | `http/protobuf` |
+| `SEMATEXT_OTLP_ENDPOINT` | both | Sematext managed OTLP receiver base URL for your region (US default) |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | obi | Tracing App token |
 | `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | obi | Monitoring App token |
-| `OTEL_EXPORTER_OTLP_LOGS_*` | go-app | Logs endpoint and token for the app's own log export |
+| `OTEL_SERVICE_NAME` | go-app | Service identity in Sematext. OBI reads it from the go-app process environment, so traces, metrics and logs share it |
+| `OTEL_RESOURCE_ATTRIBUTES` | go-app | `service.version=1.0.0,deployment.environment.name=development`, also read by OBI from the process |
+| `OTEL_EXPORTER_OTLP_LOGS_*` | go-app | Logs endpoint (`${SEMATEXT_OTLP_ENDPOINT}/v1/logs`) and token for the app's own log export |
 
 ### Why `pid: "service:go-app"`?
 
@@ -137,25 +142,30 @@ The [`Dockerfile`](Dockerfile) deliberately omits `-ldflags="-s -w"`. eBPF instr
 - Set `OTEL_EBPF_LOG_LEVEL=debug` in `.env` and re-check logs
 
 **No traces in Sematext**
-1. `docker compose logs obi` — look for export errors
+1. `docker compose logs obi`: look for export errors
 2. Confirm `OTEL_EBPF_OPEN_PORT` matches the app's port (8090)
 3. Verify each token matches its App type and that the endpoint region is right
 
-**Config file appears to be ignored**
-Target selection uses `discovery.instrument`. If the key is wrong, OBI silently instruments nothing rather than reporting an error — check [`obi-config.yaml`](obi-config.yaml) against the [configuration reference](https://opentelemetry.io/docs/zero-code/obi/configure/options/).
+**Config file rejected or appears to be ignored**
+OBI logs `configuration loaded` with `version=v2` at startup when it reads this file as Config v2. Config v2 rejects unknown keys at startup; a typo in the capture rule instead matches nothing and OBI instruments nothing. Check [`obi-config.yaml`](obi-config.yaml) against the [Config v2 reference](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.1/devdocs/config/version-2.0/config-v2.md), or validate it with the pinned image:
+
+```bash
+docker run --rm -v "$PWD/obi-config.yaml:/obi-config.yaml:ro" \
+    otel/ebpf-instrument:v1.0.1 config validate /obi-config.yaml
+```
 
 **Traces appear but logs do not**
 Logs come from the app, not OBI. Check `docker compose logs go-app` and confirm `SEMATEXT_LOGS_TOKEN` is a Logs App token.
 
 **Logs have no trace IDs**
-Expected — see the caveat above. Use the [manual example](../../manual-instrumentation/gin/) if you need correlation.
+Expected: see the caveat above. Use the [manual example](../../manual-instrumentation/gin/) if you need correlation.
 
 ## Production Considerations
 
-- **Version pinning**: pinned to `v0.10.0`. Given OBI's v0 status, test explicitly before bumping.
+- **Version pinning**: pinned to `v1.0.1`. Read the release notes and canary before bumping.
 - **Tokens**: use Docker/Kubernetes secrets instead of `.env`.
 - **Privilege**: OBI needs elevated capabilities; confirm this is acceptable in your environment.
-- **Sampling**: configure sampling in `obi-config.yaml` for high-traffic services.
+- **Sampling**: add a `tracer_provider.sampler` (for example `parent_based` with `trace_id_ratio_based`) in `obi-config.yaml` for high-traffic services.
 
 ## Resources
 

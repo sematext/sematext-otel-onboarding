@@ -32,12 +32,16 @@ Ask the user, in order:
    - **Sematext Agent** — service ships to a local Sematext Agent which forwards. Required if the agent is already deployed for infra monitoring and you want one collector for everything.
 4. **HTTP or gRPC?** Default HTTP (`http/protobuf`). gRPC only if the user has a specific reason.
 5. **Language and deployment env?** Pick from the supported matrix below. Determines which reference example to point at and which instrumentation style (auto vs manual) to recommend.
-6. **Auto or manual instrumentation?** Auto = traces + metrics, zero code changes. Manual = traces + metrics + logs, requires SDK init code. **OTel logs only ship via manual instrumentation.** If the user wants Logs App data and is reaching for auto, flag this tradeoff.
+6. **Auto or manual instrumentation?** Auto = zero code changes. Manual = SDK init code, custom spans, full control over log records. Signal coverage of the auto path in this repo's examples:
+   - Java, .NET, Node.js, Python: traces, metrics, logs. Logs need the logs endpoint set (and, for Node.js, a supported logger such as pino).
+   - PHP (Laravel): traces and logs; no metrics.
+   - Go: no runtime agent. Compile-time `otelc` covers traces and metrics, logs are limited; eBPF `OBI` covers HTTP-boundary traces and metrics, Linux only.
+   If the user needs a signal the auto path for their language does not cover, point them at manual.
 
 ## Sematext fundamentals
 
 - **One token per App.** Each Tracing / Logs / Monitoring App has its own token, wired as a separate signal-specific header. Signals with no header are skipped.
-- **Custom auth header.** Sematext uses `X-API-TOKEN=<token>`, **not** `Authorization: Bearer …`. Hand-coded exporters that assume Bearer need overriding; the env-var path below works uniformly across SDKs.
+- **Auth header.** Sematext recommends `X-API-TOKEN=<token>`. The managed endpoint also accepts `Authorization=Bearer <token>` ("Bearer" is case-sensitive; if both are sent, `X-API-TOKEN` wins). The env-var path below works uniformly across SDKs.
 - **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint drops data silently, with no error.
 
 ## Flow A — Managed OTLP endpoint
@@ -67,10 +71,13 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS=X-API-TOKEN=<tracing-app-token>
 export OTEL_EXPORTER_OTLP_LOGS_HEADERS=X-API-TOKEN=<logs-app-token>
 export OTEL_EXPORTER_OTLP_METRICS_HEADERS=X-API-TOKEN=<monitoring-app-token>
 
-# Resource attributes — service.name is what shows up in the UI
+# Resource attributes: service.name is what shows up in the UI.
+# There is no OTEL_SERVICE_VERSION env var in the OTel spec; set the version as a resource attribute.
 export OTEL_SERVICE_NAME=my-service
-export OTEL_SERVICE_VERSION=1.0.0
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 ```
+
+The managed endpoint serves `/v1/traces`, `/v1/metrics` and `/v1/logs`. SDKs append that path to `OTEL_EXPORTER_OTLP_ENDPOINT` themselves, but use a per-signal `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` verbatim: if the user sets one of those instead, it must include the path (for example `https://otlp-receiver.sematext.com/v1/traces`).
 
 If the user is on auto-instrumentation, this env block plus the SDK's auto-instrumentation hook is all they need. If manual, they additionally need the SDK init code from the reference example.
 
@@ -84,20 +91,22 @@ The service ships to the locally-running Sematext Agent, which forwards to Semat
 |---|---|
 | Traces | `4338` |
 | Metrics | `4318` |
-| Logs | `4328` (manual instrumentation only) |
+| Logs | `4328` |
 
-These are signal-specific, so the umbrella `OTEL_EXPORTER_OTLP_ENDPOINT` is not used here — the per-signal `OTEL_EXPORTER_OTLP_*_ENDPOINT` env vars are.
+These are signal-specific, so the umbrella `OTEL_EXPORTER_OTLP_ENDPOINT` is not used here; the per-signal `OTEL_EXPORTER_OTLP_*_ENDPOINT` env vars are. SDKs use per-signal endpoints verbatim, so include the `/v1/<signal>` path. The agent also accepts POSTs to `/`, but the spec-shaped path keeps the config portable to the managed endpoint.
+
+Default gRPC ports are one lower: traces `4337`, metrics `4317`, logs `4327`.
 
 ### Env-var block
 
 ```bash
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328   # manual only
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 
 export OTEL_SERVICE_NAME=my-service
-export OTEL_SERVICE_VERSION=1.0.0
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 ```
 
 **For the user to run**, once per signal type they want. These reconfigure a system service and need root, so the user runs them in their own shell. Present them for copying and do not execute them:
@@ -123,8 +132,9 @@ Once the user has picked language + env + instrumentation, send them to the corr
 | Python | Flask | [`python/`](../python/) | Sematext Agent |
 | .NET | ASP.NET Core | [`dotnet/`](../dotnet/) | Sematext Agent |
 | PHP | Laravel | [`php/`](../php/) | Sematext Agent |
+| Go | Gin | [`go/`](../go/) | Sematext Agent (manual, otelc), managed OTLP endpoint (OBI) |
 
-Each language directory has the same structure:
+Each language directory except Go has the same structure (Go covers Docker only, with manual, compile-time `otelc` and eBPF `OBI` variants; see [`go/README.md`](../go/README.md)):
 
 ```
 {lang}/
@@ -148,7 +158,7 @@ The per-language examples target the Sematext Agent flow. If the user picked the
 |---|---|---|
 | React + Express | [`e2e/react-express/`](../e2e/react-express/) | Managed OTLP endpoint (via backend-as-proxy for the browser-side spans) |
 
-The e2e example is the natural reference for any setup that includes browser-side OpenTelemetry — browsers can't ship OTLP directly to a remote receiver (CORS), so the frontend POSTs spans to a same-origin endpoint on its own backend, which forwards to Sematext.
+The e2e example is the natural reference for any setup that includes browser-side OpenTelemetry. The managed endpoint answers CORS preflights (`Access-Control-Allow-Origin: *`, `X-API-Token` and `Authorization` allowed), so a browser can export to it directly, but that puts the App token in the browser bundle. The example instead has the frontend POST spans to a same-origin endpoint on its own backend, which adds the token and forwards to Sematext.
 
 ## Verify the data is landing
 
@@ -167,14 +177,16 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 | Symptom | Likely cause |
 |---|---|
 | No data in any App within 60s | Token mismatch (region mismatch counts here too — US token on EU endpoint silently fails) |
-| Traces but no metrics | Auto-instrumentation doesn't enable metrics in all SDKs by default; check SDK-specific flag |
-| Auto-instrumented but no logs | Expected — auto only covers traces + metrics. Switch to manual for logs. |
+| Traces but no metrics | Auto-instrumentation doesn't enable metrics in all SDKs by default; check SDK-specific flag. PHP auto-instrumentation (Laravel) records no metrics at all |
+| Auto-instrumented but no logs | Logs endpoint not set (the SDK then posts to `localhost:4318`, the agent's metrics port), or `OTEL_LOGS_EXPORTER=none`, or the app logs through a logger the auto-instrumentation does not hook (Node.js: use pino or winston; Python: stdlib `logging`). Go `otelc` and `OBI` have limited log support; use manual. |
 | `Connection refused` on agent ports | Agent not running, or `st-agent otel enable --type <signal>` not run for that signal |
 | `Connection refused` on managed endpoint | Wrong protocol (gRPC URL with HTTP protocol setting or vice versa) |
 | Traces dropped intermittently | Batch size or queue full — bump `OTEL_BSP_MAX_QUEUE_SIZE` |
 | TLS errors against managed endpoint | Old SDK / system CA bundle missing — update OS certs or SDK. Do not "fix" this by disabling certificate verification or setting the exporter to insecure; that sends the App token over an unverified connection. |
-| `X-API-TOKEN` header rejected | Hand-coded exporter that forces `Authorization: Bearer`; remove that and use the `OTEL_EXPORTER_OTLP_*_HEADERS` env var path instead |
-| CORS errors (browser/RUM) | Managed OTLP endpoint is server-to-server; browser-side instrumentation needs a different surface |
+| `401 Unauthorized` from managed endpoint | No token header on that signal. Each signal needs its own `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`; `Authorization` must be `Bearer <token>` with capital B |
+| `404` from managed endpoint | Per-signal endpoint without the `/v1/<signal>` path |
+| `429 Too Many Requests` with `Retry-After` | The Tracing App's daily span limit is reached; `Retry-After` points at the next UTC midnight and exporters drop until then |
+| CORS errors (browser) | Requests through a proxy or a custom endpoint that drops the preflight; the managed endpoint itself allows any origin. See the e2e example for the backend-proxy pattern that keeps the token out of the browser |
 
 ## Next steps after the user has data flowing
 

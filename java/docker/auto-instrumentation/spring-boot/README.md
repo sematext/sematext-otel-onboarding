@@ -29,7 +29,7 @@ Edit `docker-compose.yaml` and update:
 
 **Region** - Set based on your Sematext Cloud region:
 ```yaml
-- REGION=EU  # US for Sematext Cloud US, EU for Sematext Cloud EU
+- REGION=US  # US for Sematext Cloud US, EU for Sematext Cloud EU
 ```
 
 **App Tokens** - Replace with your actual Sematext App tokens:
@@ -42,11 +42,7 @@ Edit `docker-compose.yaml` and update:
 
 Get your tokens from each App in Sematext Cloud.
 
-**Note**: Metrics are commented out by default. To enable metrics, uncomment:
-```yaml
-- OTEL_METRICS_ENABLED=true
-- OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
-```
+**Note**: The Java agent exports JVM and HTTP metrics, so `OTEL_METRICS_ENABLED=true` and the monitoring token are enabled by default. If you do not have a Monitoring App, remove both lines and set `OTEL_METRICS_EXPORTER=none` on `java-app`.
 
 ### 2. Start the Stack
 
@@ -139,7 +135,7 @@ java-app:
     - "8080:8080"
   environment:
     - OTEL_SERVICE_NAME=java-spring-docker-auto
-    - OTEL_SERVICE_VERSION=1.0.0
+    - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
     - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
     - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
     - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
@@ -166,10 +162,12 @@ sematext-agent:
   privileged: true
   environment:
     - INFRA_TOKEN=your-infra-token
-    - REGION=EU
+    - REGION=US
     - OTEL_ENABLED=true
+    - OTEL_METRICS_ENABLED=true
     - OTEL_LOGS_ENABLED=true
     - OTEL_TRACES_ENABLED=true
+    - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
     - OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=your-logs-token
     - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=your-traces-token
     - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
@@ -199,7 +197,7 @@ The Dockerfile uses a multi-stage build:
 
 **Build Stage:**
 ```dockerfile
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
@@ -209,11 +207,11 @@ RUN mvn clean package -DskipTests
 
 **Runtime Stage:**
 ```dockerfile
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 
 # Download OpenTelemetry Java agent
-ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.21.0/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
+ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
 
 # Copy built application
 COPY --from=build /app/target/app.jar /app/app.jar
@@ -223,7 +221,7 @@ ENTRYPOINT ["java", "-javaagent:/app/opentelemetry-javaagent.jar", "-jar", "/app
 ```
 
 **Key points:**
-- Downloads latest OpenTelemetry Java agent (v2.21.0)
+- Downloads a pinned OpenTelemetry Java agent release (v2.34.0)
 - Uses `-javaagent` flag to attach the agent at runtime
 - No code changes required for instrumentation
 - Multi-stage build for smaller image size
@@ -290,17 +288,17 @@ docker-compose logs java-app | grep -i "opentelemetry"
    ```bash
    docker-compose exec java-app env | grep OTLP
    ```
-   Should be: `http://sematext-agent:4318`
+   Should show the per-signal endpoints: traces `http://sematext-agent:4338/v1/traces`, metrics `http://sematext-agent:4318/v1/metrics`, logs `http://sematext-agent:4328/v1/logs`
 
 4. **Test connectivity**:
    ```bash
-   docker-compose exec java-app wget -O- http://sematext-agent:4318
+   docker-compose exec java-app wget -O- http://sematext-agent:4338/v1/traces
    ```
 
 ### Traces Not Appearing
 
 1. **Check service name matches token group**:
-   - Service name in docker-compose: `java-spring-boot-auto`
+   - Service name in docker-compose: `java-spring-docker-auto`
    - Token group in agent config: `OTEL_MY_TOKEN_GROUP_*`
 
 2. **Verify token configuration**:
@@ -318,13 +316,13 @@ docker-compose logs java-app | grep -i "opentelemetry"
    docker-compose build
    ```
 
-2. **Verify Maven dependencies**:
+2. **Rebuild without cache** (the Maven build runs in the build stage):
    ```bash
-   docker-compose run --rm java-app mvn dependency:tree
+   docker-compose build --no-cache java-app
    ```
 
 3. **Check Java version**:
-   Application requires Java 17+
+   The pom compiles for Java 25 (`java.version`), and both Docker stages use Java 25 images
 
 ## Production Considerations
 
@@ -387,8 +385,8 @@ java-app:
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes auto example](../../kubernetes/auto-instrumentation/spring-boot/)
-- **Try Manual**: See [Manual Instrumentation Docker example](../manual-instrumentation/spring-boot/)
+- **Deploy to Kubernetes**: See [Kubernetes auto example](../../../kubernetes/auto-instrumentation/spring-boot/)
+- **Try Manual**: See [Manual Instrumentation Docker example](../../manual-instrumentation/spring-boot/)
 - **Customize Instrumentation**: Configure Java agent properties
 
 ## Resources
