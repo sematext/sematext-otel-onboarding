@@ -14,11 +14,12 @@ spec:
       labels:
         app: java-spring-k8s-auto
     spec:
-      # Init container downloads the OTel Java agent into a shared volume
+      # Init container downloads the OTel Java agent into a shared volume.
+      # Both the image and the agent release are pinned; bump them together deliberately.
       initContainers:
         - name: otel-agent
-          image: alpine:3
-          command: ['wget', '-O', '/otel/opentelemetry-javaagent.jar', 'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar']
+          image: alpine:3.25.1
+          command: ['wget', '-O', '/otel/opentelemetry-javaagent.jar', 'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar']
           volumeMounts:
             - name: otel-agent
               mountPath: /otel
@@ -44,16 +45,14 @@ spec:
         # OpenTelemetry configuration
         - name: OTEL_SERVICE_NAME
           value: "java-spring-k8s-auto"
-        - name: OTEL_SERVICE_VERSION
-          value: "1.0.0"
         - name: OTEL_EXPORTER_OTLP_PROTOCOL
           value: "http/protobuf"
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
         - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
         - name: OTEL_LOGS_EXPORTER
           value: "otlp"
 
@@ -67,7 +66,7 @@ spec:
             fieldRef:
               fieldPath: metadata.name
         - name: OTEL_RESOURCE_ATTRIBUTES
-          value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+          value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 
         # Health checks
         livenessProbe:

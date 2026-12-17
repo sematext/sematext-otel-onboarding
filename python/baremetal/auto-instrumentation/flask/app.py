@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from flask import Flask, jsonify, request
@@ -9,6 +10,11 @@ port = int(os.getenv('PORT', 8080))
 # Get tracer for adding custom attributes to auto-instrumented spans
 tracer = trace.get_tracer(__name__)
 
+# Standard logging: opentelemetry-instrumentation-logging attaches an OTLP handler
+# to the root logger, so these records are exported as OTel logs
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 @app.route('/health')
 def health():
     return 'healthy'
@@ -19,7 +25,7 @@ def ready():
 
 @app.route('/')
 def root():
-    print('Root endpoint accessed')
+    logger.info('Root endpoint accessed')
 
     # Get current span (created automatically by auto-instrumentation)
     span = trace.get_current_span()
@@ -34,7 +40,7 @@ def root():
 
 @app.route('/users/<user_id>')
 def get_user(user_id):
-    print(f'Fetching user with ID: {user_id}')
+    logger.info(f'Fetching user with ID: {user_id}')
 
     # Get current span and add custom attributes
     span = trace.get_current_span()
@@ -47,7 +53,7 @@ def get_user(user_id):
     # Simulate database call
     time.sleep(0.1)
 
-    print(f'Successfully retrieved user {user_id}')
+    logger.info(f'Successfully retrieved user {user_id}')
 
     return jsonify({
         'id': user_id,
@@ -57,7 +63,7 @@ def get_user(user_id):
 
 @app.route('/slow')
 def slow():
-    print('Slow endpoint called - simulating delay')
+    logger.info('Slow endpoint called - simulating delay')
 
     span = trace.get_current_span()
     if span:
@@ -66,12 +72,12 @@ def slow():
     # Simulate slow operation
     time.sleep(2)
 
-    print('Slow operation completed')
+    logger.info('Slow operation completed')
     return jsonify({'message': 'This took 2 seconds!'})
 
 @app.route('/error')
 def error():
-    print('Error endpoint called - throwing intentional error')
+    logger.warning('Error endpoint called - throwing intentional error')
 
     span = trace.get_current_span()
     if span:
@@ -81,7 +87,7 @@ def error():
 
 @app.errorhandler(Exception)
 def handle_exception(error):
-    print(f'Error occurred: {str(error)}')
+    logger.error(f'Error occurred: {str(error)}')
 
     span = trace.get_current_span()
     if span:

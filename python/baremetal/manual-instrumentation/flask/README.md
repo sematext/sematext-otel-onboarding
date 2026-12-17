@@ -12,7 +12,7 @@ This example demonstrates manual OpenTelemetry instrumentation for a Python Flas
 
 ## Prerequisites
 
-- Python 3.8+ installed
+- Python 3.10+ installed (the OpenTelemetry 1.46 / 0.67b1 packages require 3.10 or newer)
 - pip package manager
 - Sematext Agent running on localhost
 - Sematext Apps created (Tracing, Monitoring, Logs)
@@ -40,14 +40,13 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=python-flask-baremetal-manual
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 ```
 
-**Note**: Explicit endpoints are required for manual instrumentation to send all three signal types (traces, metrics, logs) correctly.
+**Note**: `otel_config.py` passes each per-signal endpoint to its OTLP/HTTP exporter as-is, so it must include the `/v1/<signal>` path. When unset, the defaults above are used. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are read by the SDK's standard resource detection and override the fallback service name and version in `otel_config.py`.
 
 ### 3. Install Sematext Agent (if not already installed)
 
@@ -282,8 +281,8 @@ Manual instrumentation enables structured logs with automatic trace correlation:
 ```python
 import logging
 
-# Configure logging handler
-from opentelemetry.sdk._logs import LoggingHandler
+# Configure logging handler (from the opentelemetry-instrumentation-logging package)
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 handler = LoggingHandler(level=logging.INFO, logger_provider=logger_provider)
 logging.getLogger().addHandler(handler)
 
@@ -330,16 +329,17 @@ logging.error('Error messages')
 logging.critical('Critical error messages')
 ```
 
+**Note**: `otel_config.py` sets the root logger and the OTLP handler to INFO, so DEBUG records (including the `emit_log('debug', ...)` calls in `app.py`) are not exported. Lower both levels to `logging.DEBUG` to send them.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `python-flask-baremetal-manual` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338` | OTLP endpoint for traces |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318` | OTLP endpoint for metrics |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328` | OTLP endpoint for logs |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Resource attributes (service version) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | No | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |
 | `PORT` | No | `8080` | Application port |
 
 ## Advantages of Manual Instrumentation
@@ -371,7 +371,7 @@ logging.critical('Critical error messages')
 | **Control** | Limited | Full control |
 | **Span Attributes** | Automatic | Custom attributes |
 | **Metrics** | HTTP metrics | Custom metrics |
-| **Logs** | Not supported | Full OTLP support |
+| **Logs** | Python `logging` records | Full OTLP support, custom handler setup |
 | **Overhead** | Slightly higher | Lower |
 | **Best For** | Quick setup, standard apps | Custom logic, specific needs |
 

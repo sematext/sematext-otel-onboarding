@@ -8,56 +8,44 @@ This example demonstrates manual OpenTelemetry instrumentation for a PHP Laravel
 |--------|-----------|-------|
 | **Traces** | ✅ | Manual span creation with full control |
 | **Metrics** | ✅ | Manual metric creation |
-| **Logs** | ✅ | Full OTLP logs export support |
+| **Logs** | ✅ | OTLP log records emitted through the SDK LoggerProvider, with trace correlation |
 
 ## Prerequisites
 
-- PHP 8.2+ installed
+- PHP 8.3+ installed (Laravel 13 requires 8.3; 8.5 recommended)
 - Composer installed
-- OpenTelemetry PHP extension (`ext-opentelemetry`) installed
 - Sematext Agent running on localhost
 - Sematext Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
-### 1. Install the OpenTelemetry PHP Extension
+The manual example uses only the OpenTelemetry API, SDK and OTLP exporter packages. It does not need the `ext-opentelemetry` extension or `opentelemetry-auto-laravel`, so no automatic spans are created next to the manual ones.
 
-```bash
-pecl install opentelemetry
-```
-
-Add to your `php.ini`:
-```ini
-extension=opentelemetry.so
-```
-
-Verify installation:
-```bash
-php -m | grep opentelemetry
-```
-
-### 2. Install Dependencies
+### 1. Install Dependencies and Configure Laravel
 
 ```bash
 composer install
+cp .env.example .env
+php artisan key:generate
 ```
 
-### 3. Configure Environment
+`.env.example` keeps sessions and cache in memory (`SESSION_DRIVER=array`, `CACHE_STORE=array`) and sends Laravel logs to stderr (`LOG_CHANNEL=stderr`), so no database is needed. `key:generate` writes a fresh `APP_KEY` into `.env`.
+
+### 2. Configure Environment
 
 Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=php-laravel-baremetal-manual
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 ```
 
-**Note**: Explicit endpoints are required for manual instrumentation to send all three signal types (traces, metrics, logs) correctly.
+**Note**: `app/OpenTelemetry/OtelConfig.php` uses each per-signal endpoint as-is, so it must include the `/v1/<signal>` path. The service name and version come from the SDK's standard resource detection (`OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`); the values hardcoded in `OtelConfig.php` are fallbacks only. Export these in the shell: `OtelConfig` runs before Laravel reads `.env`.
 
-### 4. Install Sematext Agent (if not already installed)
+### 3. Install Sematext Agent (if not already installed)
 
 Follow the [Sematext Agent Installation Guide](https://sematext.com/docs/agents/sematext-agent/installation/) for your operating system.
 
@@ -67,7 +55,7 @@ Follow the [Sematext Agent Installation Guide](https://sematext.com/docs/agents/
 sudo systemctl status sematext-agent
 ```
 
-### 5. Configure Sematext Agent
+### 4. Configure Sematext Agent
 
 **Enable OpenTelemetry with traces, metrics, and logs:**
 
@@ -116,15 +104,15 @@ sudo /opt/spm/spm-monitor/bin/st-agent otel services add \
 sudo systemctl restart sematext-agent
 ```
 
-### 6. Run the Application
+### 5. Run the Application
 
 ```bash
-php artisan serve --host=0.0.0.0 --port=8080
+php artisan serve --host=0.0.0.0 --port=8080 --no-reload
 ```
 
-The application will start on port 8080.
+The application will start on port 8080. `--no-reload` makes `artisan serve` pass every exported variable to the PHP server process; without it, when `.env` exists and your `php.ini` puts environment variables into `$_ENV`, the `OTEL_*` variables can be dropped.
 
-### 7. Generate Test Traffic
+### 6. Generate Test Traffic
 
 ```bash
 # Root endpoint
@@ -140,11 +128,11 @@ curl http://localhost:8080/slow
 curl http://localhost:8080/error
 ```
 
-### 8. View in Sematext Cloud
+### 7. View in Sematext Cloud
 
 1. **Traces**: Open your Sematext Tracing App to see custom spans
 2. **Metrics**: Open your Sematext Monitoring App to see custom metrics
-3. **Logs**: Open your Sematext Logs App to see application logs
+3. **Logs**: Open your Sematext Logs App to see the log records from `DemoController::emitLog()`, correlated with traces
 
 ## Creating Custom Spans
 
@@ -241,6 +229,25 @@ try {
 }
 ```
 
+## Emitting Logs
+
+`DemoController::emitLog()` sends OTel log records through the LoggerProvider configured in `OtelConfig`. The SDK attaches the active span context, so each record carries the trace and span IDs:
+
+```php
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Logs\LogRecord;
+use OpenTelemetry\API\Logs\Severity;
+
+Globals::loggerProvider()
+    ->getLogger('my-app', '1.0.0')
+    ->emit(
+        (new LogRecord('User fetched'))
+            ->setSeverityNumber(Severity::INFO)
+            ->setSeverityText('INFO')
+            ->setAttributes(['user.id' => $userId])
+    );
+```
+
 ## Creating Custom Metrics
 
 ### Counter Metric
@@ -288,23 +295,23 @@ $activeRequests->add(-1, ['endpoint' => '/']);  // Decrement
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `php-laravel-baremetal-manual` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338` | OTLP endpoint for traces |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318` | OTLP endpoint for metrics |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328` | OTLP endpoint for logs |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
-| `PORT` | No | `8080` | Application port |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Resource attributes, including the service version |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces, used as-is |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics, used as-is |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs, used as-is |
+
+`OtelConfig` always exports OTLP over HTTP with protobuf. Laravel settings (`APP_KEY`, `SESSION_DRIVER`, `CACHE_STORE`, `LOG_CHANNEL`) live in `.env`, created from `.env.example`.
 
 ## Comparing with Auto-Instrumentation
 
 | Feature | Auto-Instrumentation | Manual Instrumentation |
 |---------|---------------------|----------------------|
-| **Setup** | Install extension + packages | Configure SDK manually |
+| **Setup** | Install extension + packages | Install SDK packages, configure in code |
 | **Code Changes** | None required | Explicit instrumentation |
 | **Control** | Limited | Full control |
 | **Span Attributes** | Automatic | Custom attributes |
-| **Metrics** | HTTP metrics | Custom metrics |
-| **Logs** | Not supported | Full OTLP support |
+| **Metrics** | None automatic | Custom metrics |
+| **Logs** | Laravel `Log::` calls | Explicit OTel log records |
 | **Overhead** | Slightly higher | Lower |
 | **Best For** | Quick setup, standard apps | Custom logic, specific needs |
 
@@ -313,7 +320,7 @@ $activeRequests->add(-1, ['endpoint' => '/']);  // Decrement
 ### No Custom Spans Appearing
 
 1. **Verify OpenTelemetry is initialized**:
-   Check console for "OpenTelemetry Manual Instrumentation Configured" message
+   Check the console for the `OpenTelemetry configured: service=...` line
 
 2. **Ensure spans are ended**:
    ```php
@@ -345,8 +352,12 @@ $activeRequests->add(-1, ['endpoint' => '/']);  // Decrement
 Change the port:
 
 ```bash
-php artisan serve --host=0.0.0.0 --port=3000
+php artisan serve --host=0.0.0.0 --port=3000 --no-reload
 ```
+
+### MissingAppKeyException
+
+Run `cp .env.example .env && php artisan key:generate`.
 
 ## Next Steps
 

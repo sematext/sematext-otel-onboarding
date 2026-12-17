@@ -8,13 +8,13 @@ This example demonstrates automatic OpenTelemetry instrumentation for a .NET ASP
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and ASP.NET Core instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../../manual-instrumentation/aspnetcore/) for logs support |
+| **Logs** | ✅ | Automatic `ILogger` log export (`OTEL_DOTNET_AUTO_LOGS_ENABLED`, on by default) to the logs endpoint (port 4328) |
 
 ## Prerequisites
 
-- .NET 8.0 SDK or later installed
+- .NET 10 SDK or later installed
 - Sematext Agent running on localhost
-- Sematext Apps created (Tracing, Monitoring)
+- Sematext Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -26,19 +26,19 @@ dotnet build
 
 ### 2. Download OpenTelemetry .NET Automatic Instrumentation
 
-Download the latest release (v1.12.0) from GitHub:
+Download release v1.20.0 from GitHub (pinned; newer releases are listed on the [releases page](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases)):
 
 ```bash
 # Linux
 curl -L -o otel-dotnet-auto.zip \
-  https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases/download/v1.12.0/opentelemetry-dotnet-instrumentation-linux-glibc-x64.zip
+  https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases/download/v1.20.0/opentelemetry-dotnet-instrumentation-linux-glibc-x64.zip
 
 # Extract
 unzip otel-dotnet-auto.zip -d $HOME/.otel-dotnet-auto
 
-# macOS
+# macOS (Apple silicon)
 curl -L -o otel-dotnet-auto.zip \
-  https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases/download/v1.12.0/opentelemetry-dotnet-instrumentation-macos.zip
+  https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/releases/download/v1.20.0/opentelemetry-dotnet-instrumentation-macos.zip
 
 unzip otel-dotnet-auto.zip -d $HOME/.otel-dotnet-auto
 ```
@@ -52,17 +52,13 @@ Set environment variables for OpenTelemetry automatic instrumentation:
 export CORECLR_ENABLE_PROFILING=1
 export CORECLR_PROFILER={918728DD-259F-4A6A-AC2B-B85E1B658318}
 export CORECLR_PROFILER_PATH=$HOME/.otel-dotnet-auto/linux-x64/OpenTelemetry.AutoInstrumentation.Native.so
-export DOTNET_ADDITIONAL_DEPS=$HOME/.otel-dotnet-auto/AdditionalDeps
-export DOTNET_SHARED_STORE=$HOME/.otel-dotnet-auto/store
 export DOTNET_STARTUP_HOOKS=$HOME/.otel-dotnet-auto/net/OpenTelemetry.AutoInstrumentation.StartupHook.dll
 export OTEL_DOTNET_AUTO_HOME=$HOME/.otel-dotnet-auto
 
 # macOS
 export CORECLR_ENABLE_PROFILING=1
 export CORECLR_PROFILER={918728DD-259F-4A6A-AC2B-B85E1B658318}
-export CORECLR_PROFILER_PATH=$HOME/.otel-dotnet-auto/osx-x64/OpenTelemetry.AutoInstrumentation.Native.dylib
-export DOTNET_ADDITIONAL_DEPS=$HOME/.otel-dotnet-auto/AdditionalDeps
-export DOTNET_SHARED_STORE=$HOME/.otel-dotnet-auto/store
+export CORECLR_PROFILER_PATH=$HOME/.otel-dotnet-auto/osx-arm64/OpenTelemetry.AutoInstrumentation.Native.dylib
 export DOTNET_STARTUP_HOOKS=$HOME/.otel-dotnet-auto/net/OpenTelemetry.AutoInstrumentation.StartupHook.dll
 export OTEL_DOTNET_AUTO_HOME=$HOME/.otel-dotnet-auto
 ```
@@ -71,13 +67,14 @@ export OTEL_DOTNET_AUTO_HOME=$HOME/.otel-dotnet-auto
 
 ```bash
 export OTEL_SERVICE_NAME=dotnet-aspnetcore-baremetal-auto
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-**Note**: Traces use port 4338, metrics use port 4318.
+**Note**: Traces use port 4338, metrics use port 4318, logs use port 4328. Each per-signal endpoint includes its `/v1/<signal>` path. Log export is on by default (`OTEL_DOTNET_AUTO_LOGS_ENABLED=true`); without `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` logs would go to `localhost:4318/v1/logs`, the agent's metrics port.
 
 ### 4. Install Sematext Agent (if not already installed)
 
@@ -91,12 +88,13 @@ sudo systemctl status sematext-agent
 
 ### 5. Configure Sematext Agent
 
-**Enable OpenTelemetry with traces and metrics:**
+**Enable OpenTelemetry with traces, metrics, and logs:**
 
 ```bash
-# Enable traces and metrics individually
+# Enable traces, metrics, and logs individually
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type traces
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type metrics
+sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type logs
 ```
 
 **Configure token group with your Sematext App tokens:**
@@ -113,6 +111,12 @@ sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
   --token-group "my-otel-group" \
   --type metrics \
   --token "YOUR_MONITORING_TOKEN"
+
+# Add logs token
+sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
+  --token-group "my-otel-group" \
+  --type logs \
+  --token "YOUR_LOGS_TOKEN"
 ```
 
 Get your tokens from each App in Sematext Cloud.
@@ -159,8 +163,7 @@ curl http://localhost:8080/api/error
 
 1. **Traces**: Open your Sematext Tracing App to see distributed traces
 2. **Metrics**: Open your Sematext Monitoring App to see HTTP metrics
-
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/aspnetcore/).
+3. **Logs**: Open your Sematext Logs App to see `ILogger` output with trace context
 
 ## How Auto-Instrumentation Works
 
@@ -172,6 +175,7 @@ The OpenTelemetry .NET Automatic Instrumentation uses CLR profiling to automatic
 - **HttpClient**: Outgoing HTTP calls
 - **Database**: SQL Server, PostgreSQL, MySQL queries (if used)
 - **Messaging**: Various message queue libraries (if used)
+- **Logs**: `ILogger` log records, exported via OTLP
 
 No code changes required in your application logic!
 
@@ -241,6 +245,6 @@ Stop the application with Ctrl+C.
 
 ## Next Steps
 
-- Try [manual instrumentation](../../manual-instrumentation/aspnetcore/) for custom spans and logs
+- Try [manual instrumentation](../../manual-instrumentation/aspnetcore/) for custom spans and metrics
 - Deploy to Docker with [Docker examples](../../docker/)
 - Deploy to Kubernetes with [Kubernetes examples](../../kubernetes/)

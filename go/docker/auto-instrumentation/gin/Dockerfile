@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Build stage ---
-FROM golang:1.25-alpine AS build
+FROM golang:1.27-alpine AS build
 
 WORKDIR /src
 
@@ -16,7 +16,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/app .
 
 # --- Runtime stage ---
-FROM alpine:3.22
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates curl \
     && addgroup -S app \

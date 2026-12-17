@@ -176,9 +176,9 @@ activeRequests.add(-1); // decrement
 Manual instrumentation enables structured logs with trace correlation:
 
 ```javascript
-const { logs } = require('@opentelemetry/api-logs');
-const { SeverityNumber } = require('@opentelemetry/api-logs');
-const { trace } = require('@opentelemetry/api');
+// The logs API is part of @opentelemetry/api (the separate
+// @opentelemetry/api-logs package is not used by the current SDK).
+const { logs, SeverityNumber, trace } = require('@opentelemetry/api');
 
 const logger = logs.getLogger('my-app', '1.0.0');
 
@@ -211,7 +211,20 @@ emitLog('error', 'Failed to process request', { 'error.type': 'ValidationError' 
 
 Same Docker setup as auto-instrumentation example, but with manual span creation in application code.
 
-See [Auto-Instrumentation Docker README](../auto-instrumentation/express/README.md) for detailed Docker configuration.
+See [Auto-Instrumentation Docker README](../../auto-instrumentation/express/README.md) for detailed Docker configuration.
+
+The manual example sends all three signals with the OTLP/HTTP protobuf exporters. The application container sets:
+
+```yaml
+- OTEL_SERVICE_NAME=nodejs-express-manual
+- OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+- OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+- OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+- OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
+- OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+```
+
+The per-signal endpoints are used as is. `OTEL_METRIC_EXPORT_INTERVAL` (milliseconds, default 60000) sets the metrics export interval.
 
 ## Viewing Custom Spans
 
@@ -273,14 +286,13 @@ Same as auto-instrumentation:
 - Use Docker secrets for tokens
 - Add resource limits
 - Implement health checks
-- Use multi-stage builds
 
-See [Auto-Instrumentation Docker README](../auto-instrumentation/express/README.md) for details.
+See [Auto-Instrumentation Docker README](../../auto-instrumentation/express/README.md) for details.
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes manual example](../../kubernetes/manual-instrumentation/express/)
-- **Compare with Auto**: See [Auto-Instrumentation Docker example](../auto-instrumentation/express/)
+- **Deploy to Kubernetes**: See [Kubernetes manual example](../../../kubernetes/manual-instrumentation/express/)
+- **Compare with Auto**: See [Auto-Instrumentation Docker example](../../auto-instrumentation/express/)
 - **Add custom metrics**: Extend with manual metric creation
 
 ## Resources

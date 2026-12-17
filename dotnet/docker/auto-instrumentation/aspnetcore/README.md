@@ -8,13 +8,13 @@ This example demonstrates automatic OpenTelemetry instrumentation for a .NET ASP
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and ASP.NET Core instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../../manual-instrumentation/aspnetcore/) for logs support |
+| **Logs** | ✅ | Automatic `ILogger` log export (`OTEL_DOTNET_AUTO_LOGS_ENABLED`, on by default) to the logs endpoint (port 4328) |
 
 ## Prerequisites
 
 - Docker installed
 - Docker Compose installed
-- Sematext Cloud account with Apps created (Tracing, Monitoring)
+- Sematext Cloud account with Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -35,6 +35,7 @@ Edit `docker-compose.yaml` and update:
 **App Tokens** - Replace with your actual Sematext App tokens:
 ```yaml
 - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=your-traces-token
+- OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=your-logs-token
 - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
 ```
 
@@ -94,6 +95,7 @@ docker-compose logs -f sematext-agent
 Navigate to your Sematext Cloud Apps:
 - **Tracing App**: View distributed traces
 - **Monitoring App**: View metrics
+- **Logs App**: View `ILogger` output with trace context
 
 Look for the service name: `dotnet-aspnetcore-docker-auto`
 
@@ -101,6 +103,8 @@ Look for the service name: `dotnet-aspnetcore-docker-auto`
 
 ```
 .
+├── Controllers/
+│   └── DemoController.cs      # Demo endpoints (no OpenTelemetry code)
 ├── Dockerfile                 # Multi-stage build with OpenTelemetry .NET auto-instrumentation
 ├── docker-compose.yaml        # Docker Compose configuration
 ├── Program.cs                 # Application entry point
@@ -110,20 +114,18 @@ Look for the service name: `dotnet-aspnetcore-docker-auto`
 
 ## How Auto-Instrumentation Works
 
-The application uses OpenTelemetry .NET Automatic Instrumentation (v1.12.0) to automatically capture telemetry without code changes:
+The application uses OpenTelemetry .NET Automatic Instrumentation (v1.20.0) to automatically capture telemetry without code changes:
 
 1. **Download**: Dockerfile downloads the instrumentation package from GitHub releases
 2. **Configure**: Environment variables enable the profiler and configure paths
 3. **Inject**: CLR profiler injects instrumentation at runtime
-4. **Export**: Telemetry is automatically exported via OTLP to Sematext agent
+4. **Export**: Traces, metrics, and logs are exported via OTLP to the Sematext Agent (ports 4338, 4318, 4328). Log export is on by default (`OTEL_DOTNET_AUTO_LOGS_ENABLED=true`), so `docker-compose.yaml` sets `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`.
 
 Key environment variables in the Dockerfile:
 ```dockerfile
 ENV CORECLR_ENABLE_PROFILING=1
 ENV CORECLR_PROFILER={918728DD-259F-4A6A-AC2B-B85E1B658318}
 ENV CORECLR_PROFILER_PATH=/otel-dotnet-auto/linux-x64/OpenTelemetry.AutoInstrumentation.Native.so
-ENV DOTNET_ADDITIONAL_DEPS=/otel-dotnet-auto/AdditionalDeps
-ENV DOTNET_SHARED_STORE=/otel-dotnet-auto/store
 ENV DOTNET_STARTUP_HOOKS=/otel-dotnet-auto/net/OpenTelemetry.AutoInstrumentation.StartupHook.dll
 ENV OTEL_DOTNET_AUTO_HOME=/otel-dotnet-auto
 ```
@@ -141,6 +143,9 @@ The automatic instrumentation captures:
 - SQL Server, PostgreSQL, MySQL (if used)
 - Query execution time
 - Database name
+
+**Logs**:
+- `ILogger` log records with trace and span IDs
 
 **External HTTP Calls**:
 - HttpClient requests
@@ -199,7 +204,7 @@ docker-compose down --rmi local
 
 ## Next Steps
 
-- Try [manual instrumentation](../../manual-instrumentation/aspnetcore/) for custom spans and logs
+- Try [manual instrumentation](../../manual-instrumentation/aspnetcore/) for custom spans and metrics
 - Deploy to Kubernetes with [Kubernetes examples](../../kubernetes/)
 - Add custom attributes to spans
 - Configure sampling rates

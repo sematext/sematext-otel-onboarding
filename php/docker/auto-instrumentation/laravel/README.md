@@ -7,14 +7,14 @@ This example demonstrates automatic OpenTelemetry instrumentation for a PHP Lara
 | Type | Supported | Notes |
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Laravel instrumentation |
-| **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../../manual-instrumentation/laravel/) for logs support |
+| **Metrics** | ❌ | The metrics exporter is configured, but `opentelemetry-auto-laravel` 1.x records no metrics. Add your own meters via `Globals::meterProvider()` or see [manual instrumentation](../../manual-instrumentation/laravel/) |
+| **Logs** | ✅ | Laravel `Log::` calls exported as OTLP log records by the auto-laravel LogWatcher, with trace correlation |
 
 ## Prerequisites
 
 - Docker installed
 - Docker Compose installed
-- Sematext Cloud account with Apps created (Tracing, Monitoring)
+- Sematext Cloud account with Apps created (Tracing, Logs, and optionally Monitoring)
 
 ## Quick Start
 
@@ -35,6 +35,7 @@ Edit `docker-compose.yaml` and update:
 **App Tokens** - Replace with your actual Sematext App tokens:
 ```yaml
 - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
+- OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=your-logs-token
 - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=your-traces-token
 - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
 ```
@@ -47,7 +48,15 @@ Get your tokens from each App in Sematext Cloud.
 - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
 ```
 
-### 2. Start the Stack
+### 2. Generate a Laravel App Key
+
+`docker-compose.yaml` reads `APP_KEY` from your shell (or a `.env` file next to it) and refuses to start without it. Generate your own key:
+
+```bash
+export APP_KEY="base64:$(openssl rand -base64 32)"
+```
+
+### 3. Start the Stack
 
 ```bash
 docker-compose up -d
@@ -57,7 +66,7 @@ This starts two containers:
 - **sematext-agent**: Receives telemetry and forwards to Sematext Cloud
 - **php-app**: Your instrumented application
 
-### 3. Verify Containers are Running
+### 4. Verify Containers are Running
 
 ```bash
 docker-compose ps
@@ -70,7 +79,7 @@ sematext-agent      ...                 Up
 php-app             ...                 Up
 ```
 
-### 4. Generate Test Traffic
+### 5. Generate Test Traffic
 
 ```bash
 # Root endpoint
@@ -86,7 +95,7 @@ curl http://localhost:8080/slow
 curl http://localhost:8080/error
 ```
 
-### 5. View Logs
+### 6. View Logs
 
 ```bash
 # Application logs
@@ -96,12 +105,10 @@ docker-compose logs -f php-app
 docker-compose logs -f sematext-agent
 ```
 
-### 6. View in Sematext Cloud
+### 7. View in Sematext Cloud
 
 1. **Traces**: Open your Sematext Tracing App
-2. **Metrics**: Open your Sematext Monitoring App
-
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/laravel/).
+2. **Logs**: Open your Sematext Logs App to see the `Log::` messages from `DemoController`, correlated with traces
 
 ## Docker Compose Architecture
 
@@ -130,9 +137,10 @@ php-app:
     - OTEL_SERVICE_NAME=php-laravel-docker-auto
     - OTEL_TRACES_EXPORTER=otlp
     - OTEL_METRICS_EXPORTER=otlp
-    - OTEL_LOGS_EXPORTER=none
-    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338
-    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318
+    - OTEL_LOGS_EXPORTER=otlp
+    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+    - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
   depends_on:
     - sematext-agent
 ```
@@ -140,7 +148,7 @@ php-app:
 **Key points:**
 - `OTEL_PHP_AUTOLOAD_ENABLED=true` is required for the PHP SDK to auto-bootstrap
 - Uses service name `sematext-agent` (Docker DNS resolution)
-- Traces sent to port 4338, metrics to port 4318
+- Traces sent to port 4338, metrics to port 4318, logs to port 4328; per-signal endpoints are used as-is, so they include the `/v1/<signal>` path
 - Depends on agent starting first
 - Exposes port 8080 to host
 
@@ -153,10 +161,14 @@ sematext-agent:
   image: sematext/agent:latest-4
   environment:
     - OTEL_ENABLED=true
+    - OTEL_LOGS_ENABLED=true
+    - OTEL_TRACES_ENABLED=true
     - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
   ports:
     - "4317:4317"  # Metrics gRPC
     - "4318:4318"  # Metrics HTTP
+    - "4327:4327"  # Logs gRPC
+    - "4328:4328"  # Logs HTTP
     - "4337:4337"  # Traces gRPC
     - "4338:4338"  # Traces HTTP
 ```
@@ -166,15 +178,15 @@ sematext-agent:
 The application uses a PHP CLI image with the OpenTelemetry extension:
 
 ```dockerfile
-FROM php:8.3-cli
+FROM php:8.5-cli
 
-RUN pecl install opentelemetry && docker-php-ext-enable opentelemetry
+RUN pecl install opentelemetry-1.5.0 && docker-php-ext-enable opentelemetry
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer:2.11 /usr/bin/composer /usr/local/bin/composer
 
 WORKDIR /app
 COPY composer.json .
-RUN composer install --no-dev --optimize-autoloader
+RUN composer install --no-dev --no-scripts --optimize-autoloader
 COPY . .
 
 EXPOSE 8080
@@ -182,8 +194,8 @@ CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8080"]
 ```
 
 **Key points:**
-- Uses `php:8.3-cli` base image
-- Installs `ext-opentelemetry` via PECL for auto-instrumentation hooks
+- Uses `php:8.5-cli` base image with Laravel 13
+- Installs `ext-opentelemetry` 1.5.0 via PECL for auto-instrumentation hooks
 - Installs Composer for dependency management
 - Uses Laravel's built-in server (`artisan serve`)
 - No code changes required for basic instrumentation
@@ -196,10 +208,12 @@ The OpenTelemetry auto-instrumentation automatically instruments:
 - **Laravel**: Routes, request handlers, middleware
 - **HTTP attributes**: Method, URL, status code, headers
 
-### Libraries
-- **Guzzle**: Outgoing HTTP calls (if using Guzzle)
-- **PDO**: Database operations (if using databases)
-- **curl**: HTTP client operations
+### Laravel Components
+- **Laravel HTTP client**: Outgoing requests made with `Http::`
+- **Database, cache, Redis, queues, console commands**: When used
+- **Logs**: Laravel `Log::` messages, exported as OTLP log records
+
+Libraries outside Laravel (Guzzle used directly, PDO, curl) need their own `open-telemetry/opentelemetry-auto-*` packages.
 
 ### Traces
 - **Spans**: Automatic span creation for each HTTP request
@@ -230,12 +244,16 @@ docker-compose up -d
 |----------|-------|-------------|
 | `OTEL_PHP_AUTOLOAD_ENABLED` | `true` | Required to enable PHP SDK auto-bootstrap |
 | `OTEL_SERVICE_NAME` | `php-laravel-docker-auto` | Service identifier |
-| `OTEL_SERVICE_VERSION` | `1.0.0` | Service version |
+| `OTEL_RESOURCE_ATTRIBUTES` | `service.version=1.0.0` | Resource attributes, including the service version |
 | `OTEL_TRACES_EXPORTER` | `otlp` | Exporter type for traces |
 | `OTEL_METRICS_EXPORTER` | `otlp` | Exporter type for metrics |
-| `OTEL_LOGS_EXPORTER` | `none` | Logs not supported in auto mode |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338` | Traces endpoint (Docker DNS) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318` | Metrics endpoint (Docker DNS) |
+| `OTEL_LOGS_EXPORTER` | `otlp` | Exporter type for logs |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338/v1/traces` | Traces endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318/v1/metrics` | Metrics endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://sematext-agent:4328/v1/logs` | Logs endpoint (Docker DNS) |
+| `APP_KEY` | from your shell | Laravel encryption key, generate your own |
+| `SESSION_DRIVER` | `array` | In-memory sessions, no database needed |
+| `LOG_CHANNEL` | `stderr` | Laravel logs to container output |
 | `PORT` | `8080` | Application port |
 
 ### Agent Container
@@ -244,6 +262,7 @@ docker-compose up -d
 |----------|-------|-------------|
 | `OTEL_ENABLED` | `true` | Enable OpenTelemetry |
 | `OTEL_METRICS_ENABLED` | `true` | Enable metrics (port 4318) |
+| `OTEL_LOGS_ENABLED` | `true` | Enable logs (port 4328) |
 | `OTEL_TRACES_ENABLED` | `true` | Enable traces (port 4338) |
 | `OTEL_MY_TOKEN_GROUP_*` | Token values | Sematext App tokens |
 
@@ -359,7 +378,9 @@ Don't hardcode tokens in docker-compose.yaml. Use Docker secrets or environment 
 
 ```bash
 # Create .env file (add to .gitignore!)
+APP_KEY=base64:your-generated-key
 MONITORING_TOKEN=your-monitoring-token
+LOGS_TOKEN=your-logs-token
 TRACES_TOKEN=your-traces-token
 ```
 
@@ -367,6 +388,7 @@ TRACES_TOKEN=your-traces-token
 # In docker-compose.yaml
 environment:
   - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=${MONITORING_TOKEN}
+  - OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=${LOGS_TOKEN}
   - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=${TRACES_TOKEN}
 ```
 
@@ -409,7 +431,7 @@ For production, use a proper PHP server instead of `artisan serve`:
 **Use PHP-FPM with Nginx** or **RoadRunner**:
 
 ```dockerfile
-FROM php:8.3-fpm
+FROM php:8.5-fpm
 # ... install extensions and dependencies ...
 ```
 
@@ -421,13 +443,13 @@ FROM php:8.3-fpm
 | **Code Changes** | Minimal | Explicit instrumentation |
 | **Control** | Limited | Full control |
 | **Span Attributes** | Automatic | Custom attributes |
-| **Metrics** | HTTP metrics only | Custom metrics |
-| **Logs** | Not supported | Full OTLP logs support |
+| **Metrics** | None automatic | Custom metrics |
+| **Logs** | Laravel `Log::` calls | Explicit OTel log records |
 | **Best For** | Quick setup, standard apps | Custom logic, specific needs |
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes example](../../kubernetes/auto-instrumentation/laravel/)
+- **Deploy to Kubernetes**: See [Kubernetes example](../../../kubernetes/auto-instrumentation/laravel/)
 - **Add databases**: Extend docker-compose with PostgreSQL, MongoDB, etc.
 - **Try manual instrumentation**: See [Manual Docker example](../../manual-instrumentation/laravel/)
 

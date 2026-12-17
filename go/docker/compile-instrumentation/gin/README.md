@@ -2,9 +2,9 @@
 
 Zero-code instrumentation for a Go Gin service using [OpenTelemetry Go Compile Instrumentation](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation) (`otelc`), which weaves instrumentation into the binary during `go build`.
 
-Open [`main.go`](main.go) — it has **no OpenTelemetry imports at all**. The only direct dependency is Gin. Instrumentation and SDK setup are injected at build time, so telemetry costs nothing at runtime and nothing in the source.
+Open [`main.go`](main.go): it has **no OpenTelemetry imports at all**. The only direct dependency is Gin. Instrumentation and SDK setup are injected at build time, so telemetry costs nothing at runtime and nothing in the source.
 
-> **Requires network access at build time.** `otelc` is distributed as source, so the [`Dockerfile`](Dockerfile) clones and compiles it, then resolves instrumentation modules while building the app. This makes the image build slower and unsuitable for fully air-gapped builds.
+> **Requires network access at build time.** The [`Dockerfile`](Dockerfile) installs `otelc` from the Go module proxy, and `otelc` then discovers and downloads the matching instrumentation modules from [`opentelemetry-go-compile-contrib`](https://github.com/open-telemetry/opentelemetry-go-compile-contrib) while building the app. This makes the image build slower and unsuitable for fully air-gapped builds.
 
 ## Telemetry Data
 
@@ -12,13 +12,13 @@ Open [`main.go`](main.go) — it has **no OpenTelemetry imports at all**. The on
 |--------|-----------|-------|
 | **Traces** | ✅ | Route-aware server spans (`GET /users/:id`) with `http.route`, plus outbound HTTP client spans |
 | **Metrics** | ✅ | Go runtime metrics (memory, goroutines, GC) |
-| **Logs** | ⚠️ | A logger provider is initialised, but `slog` records are not exported by default — see [Logs](#logs) |
+| **Logs** | ⚠️ | A logger provider is initialised, but `slog` records are not exported by default. See [Logs](#logs) |
 
-Verified against `otelc v1.0.1`: spans carry the matched route and resource attributes (`service.name`, `service.version`, `deployment.environment`), errors recorded via `c.Error()` appear on the span, and runtime metrics export on schedule.
+Verified against `otelc v1.3.0`: spans carry the matched route (`GET /users/:id`) and the resource attributes from `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES`, traces and metrics are posted to the per-signal `/v1/traces` and `/v1/metrics` endpoints, and stdout `slog` lines carry `trace_id`/`span_id`.
 
 ### What gets instrumented
 
-`otelc` detects supported libraries in the dependency graph and injects only what applies. For this app it wires up:
+`otelc` detects supported libraries in the dependency graph and injects only what applies. Since v1.3.0 the instrumentation packages live in [`opentelemetry-go-compile-contrib`](https://github.com/open-telemetry/opentelemetry-go-compile-contrib). For this app it wires up:
 
 | Instrumentation | Effect |
 |---|---|
@@ -28,7 +28,7 @@ Verified against `otelc v1.0.1`: spans carry the matched route and resource attr
 | `runtime` | Go runtime metrics; also provides the goroutine-local storage other hooks rely on |
 | `log/slog` | Adds `trace_id`/`span_id` attributes to log records |
 
-Beyond this app, `otelc` also ships instrumentation for `database/sql`, Redis, Kafka, MongoDB, gRPC, logrus and others — so a service doing real database or queue work gets those spans without code changes. See the [instrumentation directory](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation/tree/main/instrumentation) for the current list.
+Beyond this app, `otelc` also has instrumentation for `database/sql`, Redis, Kafka, MongoDB, gRPC, logrus and others, so a service doing real database or queue work gets those spans without code changes. See the [supported instrumentations](https://github.com/open-telemetry/opentelemetry-go-compile-contrib#supported-instrumentations) for the current list.
 
 ### How it compares
 
@@ -41,7 +41,7 @@ Beyond this app, `otelc` also ships instrumentation for `database/sql`, Redis, K
 | Route-aware span names | ✅ | ❌ (HTTP boundary) | ✅ |
 | Library spans (DB, cache, queue) | ✅ for supported libraries | ❌ | ✅ where you add them |
 | Custom business spans | ❌ | ❌ | ✅ |
-| Build complexity | Higher (builds otelc) | None | None |
+| Build complexity | Higher (installs otelc) | None | None |
 
 Use **otelc** when you want broad automatic coverage without touching source and without privileged containers. Use **manual** when you need spans around your own business logic. Use **OBI** when you cannot rebuild the binary at all.
 
@@ -67,7 +67,7 @@ Edit `.env` with your Infrastructure token, region, and the three App tokens. Co
 docker compose up -d --build
 ```
 
-The first build takes a few minutes — it compiles `otelc` before compiling the app.
+The first build takes a few minutes: it installs `otelc` and fetches the instrumentation modules before compiling the app.
 
 ### 3. Generate traffic
 
@@ -93,7 +93,11 @@ The build is a normal `go build` with one prefix:
 RUN CGO_ENABLED=0 GOOS=linux otelc go build -o /out/app .
 ```
 
-`otelc` intercepts the build, rewrites the relevant packages to add hooks, and links in an SDK bootstrap that runs before `main`. Everything else — endpoints, protocol, service name, sampling — is read from the standard `OTEL_*` environment variables at startup, so the same binary can be pointed anywhere without recompiling.
+`otelc` intercepts the build, rewrites the relevant packages to add hooks, and links in an SDK bootstrap that runs before `main`. Everything else (endpoints, protocol, service name, sampling) is read from the standard `OTEL_*` environment variables at startup, so the same binary can be pointed anywhere without recompiling.
+
+### Choosing instrumentations
+
+This example has no `otel.instrumentation.go` file, so `otelc go build` discovers the applicable instrumentations from its remote manifest on every build. That keeps the module free of instrumentation dependencies. To pin them for reproducible builds, run `otelc pin` in this directory and commit the generated `otel.instrumentation.go` (a `//go:build tools` file of blank imports) together with the updated `go.mod` and `go.sum`. See [Managing Instrumentations](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation/blob/v1.3.0/docs/getting-started.md#managing-instrumentations).
 
 Because instrumentation is applied at build time rather than by an agent, there is no sidecar, no privileged container, and no runtime attach step.
 
@@ -104,15 +108,15 @@ Set in [`docker-compose.yaml`](docker-compose.yaml):
 | Variable | Purpose |
 |---|---|
 | `OTEL_SERVICE_NAME` | Service identity that groups telemetry in Sematext |
-| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (version, environment) |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces port (`4338`) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics port (`4318`) |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs port (`4328`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
 | `OTEL_LOG_LEVEL` | `otelc`'s own diagnostic verbosity |
 | `OTELC_VERSION` (build arg) | `otelc` release used to instrument the build |
 
-Per-signal endpoints are posted to verbatim — no `/v1/<signal>` path is appended. Only the generic `OTEL_EXPORTER_OTLP_ENDPOINT` gets a path appended.
+Per-signal endpoints are posted to verbatim (no path is appended), so each value includes its `/v1/<signal>` path. Only the generic `OTEL_EXPORTER_OTLP_ENDPOINT` gets a path appended.
 
 Instrumentation can be narrowed with `OTEL_GO_ENABLED_INSTRUMENTATIONS` / `OTEL_GO_DISABLED_INSTRUMENTATIONS`, and the SDK disabled entirely with `OTEL_SDK_DISABLED=true`.
 
@@ -124,29 +128,28 @@ This is the one area where compile-time instrumentation is less complete than th
 
 Two practical options:
 
-1. **Collect stdout** — let the Sematext Agent or Logs Discovery pick up container logs. Straightforward, and the standard approach for containerised apps.
-2. **Use the manual example's approach** — wire the OTel `slog` bridge explicitly, as in [`../../manual-instrumentation/gin/otel.go`](../../manual-instrumentation/gin/otel.go), for guaranteed OTLP log export with trace correlation.
+1. **Collect stdout**: let the Sematext Agent or Logs Discovery pick up container logs. Straightforward, and the standard approach for containerised apps.
+2. **Use the manual example's approach**: wire the OTel `slog` bridge explicitly, as in [`../../manual-instrumentation/gin/otel.go`](../../manual-instrumentation/gin/otel.go), for guaranteed OTLP log export with trace correlation.
 
 If correlated logs are a hard requirement, prefer the [manual example](../../manual-instrumentation/gin/).
 
 ## Building Locally (without Docker)
 
-```bash
-git clone --depth 1 --branch v1.0.1 \
-    https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation.git /tmp/otelc
-cd /tmp/otelc && make build
+Requires Go 1.26 or newer.
 
-cd -                    # back to this directory
+```bash
+GOBIN=/tmp/otelc go install go.opentelemetry.io/otelc/tool/cmd/otelc@v1.3.0
+
 /tmp/otelc/otelc go build -o app .
 
 OTEL_SERVICE_NAME=go-gin-otelc \
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338 \
-OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318 \
-OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328 \
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces \
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics \
+OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs \
 ./app
 ```
 
-On startup you should see `trace provider initialized with auto-export` — confirmation that instrumentation was woven in. A plain `go build` produces no such line.
+On startup you should see `trace provider initialized with auto-export`, confirming that instrumentation was woven in. A plain `go build` produces no such line.
 
 ## Troubleshooting
 
@@ -154,9 +157,9 @@ On startup you should see `trace provider initialized with auto-export` — conf
 
 The binary was built without `otelc`. Confirm the build command is prefixed, and rebuild with `docker compose build --no-cache`.
 
-**Build fails cloning or resolving modules**
+**Build fails installing otelc or resolving modules**
 
-`otelc` needs network access during the build to fetch its instrumentation modules. Check proxy settings and that `OTELC_VERSION` is a valid release tag.
+`otelc` needs network access during the build to fetch its instrumentation modules. Check proxy settings (`GOPROXY`) and that `OTELC_VERSION` is a valid release tag.
 
 **Spans named `GET` instead of `GET /users/:id`**
 
@@ -172,7 +175,7 @@ The Gin hook reads errors registered with `c.Error(err)`. Returning a 500 withou
 
 ## Production Considerations
 
-- **Pin `OTELC_VERSION`**: pinned to `v1.0.1` so a new release cannot silently change instrumentation.
+- **Pin `OTELC_VERSION`**: pinned to `v1.3.0` so a new release cannot silently change instrumentation. Also run `otelc pin` (see [Choosing instrumentations](#choosing-instrumentations)) so the instrumentation module versions are pinned too.
 - **Build caching**: the otelc stage is a separate layer and caches well; keep it above the `COPY . .` step.
 - **Tokens**: use Docker/Kubernetes secrets rather than a `.env` file.
 - **Sampling**: exports every span by default. Set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1` under real traffic.
@@ -181,6 +184,6 @@ The Gin hook reads errors registered with `c.Error(err)`. Returning a 500 withou
 ## Resources
 
 - [OpenTelemetry Go Compile Instrumentation](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation)
-- [Supported instrumentations](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation/tree/main/instrumentation)
+- [Supported instrumentations (opentelemetry-go-compile-contrib)](https://github.com/open-telemetry/opentelemetry-go-compile-contrib#supported-instrumentations)
 - [OpenTelemetry Go Documentation](https://opentelemetry.io/docs/languages/go/)
 - [Sematext Agent OpenTelemetry](https://sematext.com/docs/agents/sematext-agent/opentelemetry/)
