@@ -92,7 +92,7 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=java-spring-baremetal-manual
-export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment=dev
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
@@ -321,7 +321,7 @@ emitLog(Severity.ERROR, "Failed to process request",
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `java-spring-baremetal-manual` | Service name (must match agent config) |
-| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Extra resource attributes (standard OTel variable), e.g. `service.version` |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0,deployment.environment=dev` | Extra resource attributes (standard OTel variable). Sematext Service Map filters read `deployment.environment` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |

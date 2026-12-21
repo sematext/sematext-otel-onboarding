@@ -314,7 +314,7 @@ env:
     fieldRef:
       fieldPath: metadata.name
 - name: OTEL_RESOURCE_ATTRIBUTES
-  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+  value: "service.version=1.0.0,deployment.environment=dev,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 ```
 
 **Health Checks:**
@@ -414,12 +414,12 @@ kubectl logs -l app=java-spring-k8s-manual | grep -i "error\|exception"
 
 ## OpenTelemetry SDK Dependencies
 
-This example uses OpenTelemetry Java SDK **v1.69.0** and semantic conventions **v1.45.0** on Spring Boot 4.2.0. The Spring Boot parent manages the `opentelemetry-bom`; overriding the `opentelemetry.version` property in `pom.xml` moves every `io.opentelemetry` artifact to one version, so the dependencies need no `<version>`:
+This example uses OpenTelemetry Java SDK **v1.69.1** and semantic conventions **v1.45.0** on Spring Boot 4.2.0. The Spring Boot parent manages the `opentelemetry-bom`; overriding the `opentelemetry.version` property in `pom.xml` moves every `io.opentelemetry` artifact to one version, so the dependencies need no `<version>`:
 
 ```xml
 <properties>
     <java.version>25</java.version>
-    <opentelemetry.version>1.69.0</opentelemetry.version>
+    <opentelemetry.version>1.69.1</opentelemetry.version>
     <opentelemetry-semconv.version>1.45.0</opentelemetry-semconv.version>
 </properties>
 

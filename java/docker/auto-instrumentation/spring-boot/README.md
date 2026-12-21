@@ -135,7 +135,7 @@ java-app:
     - "8080:8080"
   environment:
     - OTEL_SERVICE_NAME=java-spring-docker-auto
-    - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+    - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment=dev
     - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
     - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
     - OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
