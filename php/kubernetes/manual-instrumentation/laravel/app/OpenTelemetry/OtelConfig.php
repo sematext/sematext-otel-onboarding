@@ -14,6 +14,7 @@ use OpenTelemetry\SDK\Logs\LoggerProvider;
 use OpenTelemetry\SDK\Logs\Processor\BatchLogRecordProcessor;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Metrics\TemporalityPreference;
 use OpenTelemetry\SDK\Resource\Detectors\Environment;
 use OpenTelemetry\SDK\Resource\Detectors\Service;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
@@ -63,10 +64,15 @@ class OtelConfig
             ->setResource($resource)
             ->build();
 
-        // Metrics
+        // Metrics. Sematext stores sums as reported, so counters and histograms are sent as
+        // deltas. A directly constructed MetricExporter does not read
+        // OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE, so delta is set here.
         $meterProvider = MeterProvider::builder()
             ->addReader(new ExportingReader(
-                new MetricExporter($transportFactory->create($metricsEndpoint, self::CONTENT_TYPE)),
+                new MetricExporter(
+                    $transportFactory->create($metricsEndpoint, self::CONTENT_TYPE),
+                    TemporalityPreference::delta(),
+                ),
             ))
             ->setResource($resource)
             ->build();

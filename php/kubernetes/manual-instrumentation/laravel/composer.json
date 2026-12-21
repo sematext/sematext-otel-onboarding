@@ -7,7 +7,7 @@
         "guzzlehttp/guzzle": "^7.0",
         "laravel/framework": "^13.0",
         "open-telemetry/api": "^1.0",
-        "open-telemetry/exporter-otlp": "^1.0",
+        "open-telemetry/exporter-otlp": "^1.5",
         "open-telemetry/sdk": "^1.0",
         "open-telemetry/sem-conv": "^1.45"
     },

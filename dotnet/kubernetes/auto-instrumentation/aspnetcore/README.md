@@ -121,6 +121,8 @@ spec:
           value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
           value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+        - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+          value: "delta"
         - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
           value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
@@ -155,6 +157,8 @@ Uses Kubernetes DNS for traces, metrics, and logs:
   value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
   value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+- name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+  value: "delta"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
   value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
@@ -375,6 +379,7 @@ metadata:
 data:
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: "delta"
   OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ---
 # In Deployment

@@ -244,6 +244,7 @@ sdkTracerProvider = SdkTracerProvider.builder()
 ```java
 OtlpHttpMetricExporter metricExporter = OtlpHttpMetricExporter.builder()
     .setEndpoint(metricsEndpoint)
+    .setAggregationTemporalitySelector(AggregationTemporalitySelector.deltaPreferred())
     .build();
 
 sdkMeterProvider = SdkMeterProvider.builder()
@@ -255,6 +256,8 @@ sdkMeterProvider = SdkMeterProvider.builder()
     .setResource(resource)
     .build();
 ```
+
+Sematext stores sums as reported, so the exporter sends counters and histograms as deltas. The exporter builder does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so delta is set in code.
 
 ### Logs Exporter
 

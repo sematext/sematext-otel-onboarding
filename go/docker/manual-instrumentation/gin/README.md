@@ -88,6 +88,7 @@ All configuration is via standard `OTEL_*` environment variables: there are no e
 | `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `delta`: send counters and histograms as deltas (Sematext stores sums as reported) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
 
@@ -144,6 +145,7 @@ Telemetry is batched, so an abrupt exit drops whatever is buffered. `main` traps
 export OTEL_SERVICE_NAME=go-gin-manual
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 go run .
 ```

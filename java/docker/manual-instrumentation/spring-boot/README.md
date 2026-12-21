@@ -246,6 +246,8 @@ The application sends telemetry to the agent via OTLP HTTP endpoints:
 - Metrics: `http://sematext-agent:4318/v1/metrics`
 - Logs: `http://sematext-agent:4328/v1/logs`
 
+**Metric temporality**: Sematext stores sums as reported, so `OpenTelemetryConfig.java` builds the metric exporter with `AggregationTemporalitySelector.deltaPreferred()` and counters and histograms are sent as deltas. The exporter builder does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so that variable has no effect here.
+
 ## Viewing Custom Spans
 
 In Sematext Tracing App, you'll see:

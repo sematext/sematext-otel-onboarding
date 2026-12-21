@@ -220,6 +220,7 @@ The manual example sends all three signals with the OTLP/HTTP protobuf exporters
 - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
 - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+- OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
 - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```

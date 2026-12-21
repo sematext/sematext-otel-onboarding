@@ -226,6 +226,13 @@ Manual instrumentation includes logs support:
 
 Logs port: 4328 (HTTP). `otel_config.py` passes each `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` to its exporter as-is, so it must include the `/v1/<signal>` path.
 
+**Metric temporality**
+Sematext stores sums as reported, so `deployment.yaml` makes the metric exporter send counters and histograms as deltas:
+```yaml
+- name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+  value: "delta"
+```
+
 **Resource attributes**
 `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (`service.version=1.0.0,service.namespace=$(K8S_NAMESPACE)` in `deployment.yaml`) are read by the SDK's resource detection and override the fallbacks in `otel_config.py`.
 

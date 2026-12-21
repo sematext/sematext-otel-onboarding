@@ -111,6 +111,7 @@ Set in [`docker-compose.yaml`](docker-compose.yaml):
 | `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `delta`: send counters and histograms as deltas (Sematext stores sums as reported) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
 | `OTEL_LOG_LEVEL` | `otelc`'s own diagnostic verbosity |
@@ -145,6 +146,7 @@ GOBIN=/tmp/otelc go install go.opentelemetry.io/otelc/tool/cmd/otelc@v1.3.0
 OTEL_SERVICE_NAME=go-gin-otelc \
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces \
 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics \
+OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta \
 OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs \
 ./app
 ```

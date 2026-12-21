@@ -104,6 +104,7 @@ export OTEL_SERVICE_NAME=java-spring-baremetal-auto
 export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
@@ -187,6 +188,7 @@ The agent uses bytecode instrumentation to automatically add OpenTelemetry hooks
 | `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Extra resource attributes (standard OTel variable), e.g. `service.version` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | Yes | `delta` | Send counters and histograms as deltas (Sematext stores sums as reported) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
 
