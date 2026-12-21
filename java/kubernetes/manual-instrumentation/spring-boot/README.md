@@ -218,13 +218,13 @@ The manual instrumentation is configured in `OpenTelemetryConfig.java`:
 ### Resource Configuration
 
 ```java
-Resource resource = Resource.getDefault().merge(
-    Resource.create(Attributes.builder()
-        .put(ResourceAttributes.SERVICE_NAME, serviceName)
-        .put(ResourceAttributes.SERVICE_VERSION, serviceVersion)
-        .build())
-);
+// Later merges win: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override the fallback name.
+Resource resource = Resource.getDefault()
+    .merge(Resource.create(Attributes.of(ServiceAttributes.SERVICE_NAME, FALLBACK_SERVICE_NAME)))
+    .merge(ResourceConfiguration.createEnvironmentResource());
 ```
+
+`ResourceConfiguration` comes from `opentelemetry-sdk-extension-autoconfigure` and reads the standard `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` variables, so `service.version`, `k8s.namespace.name` and `k8s.pod.name` from the deployment land on every signal.
 
 ### Trace Exporter
 
@@ -267,8 +267,6 @@ sdkLoggerProvider = SdkLoggerProvider.builder()
     .addLogRecordProcessor(BatchLogRecordProcessor.builder(logExporter).build())
     .setResource(resource)
     .build();
-
-GlobalLoggerProvider.set(sdkLoggerProvider);
 ```
 
 ### OpenTelemetry SDK
@@ -279,6 +277,10 @@ OpenTelemetry openTelemetry = OpenTelemetrySdk.builder()
     .setMeterProvider(sdkMeterProvider)
     .setLoggerProvider(sdkLoggerProvider)
     .build();
+
+// Registers the SDK (including the logger provider) globally, so
+// GlobalOpenTelemetry.get().getLogsBridge() in DemoController emits through it.
+GlobalOpenTelemetry.set(openTelemetry);
 ```
 
 ## Kubernetes Configuration
@@ -291,11 +293,11 @@ env:
 - name: OTEL_EXPORTER_OTLP_PROTOCOL
   value: "http/protobuf"
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 **Kubernetes Metadata:**
@@ -309,7 +311,7 @@ env:
     fieldRef:
       fieldPath: metadata.name
 - name: OTEL_RESOURCE_ATTRIBUTES
-  value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 ```
 
 **Health Checks:**
@@ -397,7 +399,7 @@ kubectl get events --sort-by='.lastTimestamp'
 
 3. **Test connectivity to agent:**
    ```bash
-   kubectl exec -it <pod-name> -- curl -v http://st-agent-sematext-agent.sematext.svc.cluster.local:4318
+   kubectl exec -it <pod-name> -- wget -O- http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces
    ```
 
 ### Application Not Starting
@@ -409,11 +411,13 @@ kubectl logs -l app=java-spring-k8s-manual | grep -i "error\|exception"
 
 ## OpenTelemetry SDK Dependencies
 
-This example uses OpenTelemetry Java SDK **v1.43.0**. Update in `pom.xml`:
+This example uses OpenTelemetry Java SDK **v1.69.0** and semantic conventions **v1.45.0** on Spring Boot 4.2.0. The Spring Boot parent manages the `opentelemetry-bom`; overriding the `opentelemetry.version` property in `pom.xml` moves every `io.opentelemetry` artifact to one version, so the dependencies need no `<version>`:
 
 ```xml
 <properties>
-    <opentelemetry.version>1.43.0</opentelemetry.version>
+    <java.version>25</java.version>
+    <opentelemetry.version>1.69.0</opentelemetry.version>
+    <opentelemetry-semconv.version>1.45.0</opentelemetry-semconv.version>
 </properties>
 
 <dependencies>
@@ -421,24 +425,33 @@ This example uses OpenTelemetry Java SDK **v1.43.0**. Update in `pom.xml`:
     <dependency>
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-sdk</artifactId>
-        <version>${opentelemetry.version}</version>
     </dependency>
     <dependency>
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-sdk-logs</artifactId>
-        <version>${opentelemetry.version}</version>
     </dependency>
     <dependency>
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-sdk-metrics</artifactId>
-        <version>${opentelemetry.version}</version>
     </dependency>
 
     <!-- OTLP Exporters -->
     <dependency>
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-exporter-otlp</artifactId>
-        <version>${opentelemetry.version}</version>
+    </dependency>
+
+    <!-- Reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES into the Resource -->
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
+    </dependency>
+
+    <!-- Semantic conventions (ServiceAttributes) -->
+    <dependency>
+        <groupId>io.opentelemetry.semconv</groupId>
+        <artifactId>opentelemetry-semconv</artifactId>
+        <version>${opentelemetry-semconv.version}</version>
     </dependency>
 </dependencies>
 ```

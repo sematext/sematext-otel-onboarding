@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Logs\LogRecord;
+use OpenTelemetry\API\Logs\Severity;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 
@@ -270,19 +273,30 @@ class DemoController
 
     private function emitLog(string $level, string $message, array $context = []): void
     {
-        $span = \OpenTelemetry\API\Trace\Span::getCurrent();
-        if ($span->getContext()->isValid()) {
-            $spanContext = $span->getContext();
+        $severity = match ($level) {
+            'error' => Severity::ERROR,
+            'warning' => Severity::WARN,
+            'debug' => Severity::DEBUG,
+            default => Severity::INFO,
+        };
+
+        // Export an OTel LogRecord through the configured LoggerProvider. The SDK attaches the
+        // active span context, so the record carries trace_id and span_id for correlation.
+        Globals::loggerProvider()
+            ->getLogger('php-laravel-manual', '1.0.0')
+            ->emit(
+                (new LogRecord($message))
+                    ->setSeverityNumber($severity)
+                    ->setSeverityText(strtoupper($level))
+                    ->setAttributes($context)
+            );
+
+        // Also write to stderr for local visibility.
+        $spanContext = Span::getCurrent()->getContext();
+        if ($spanContext->isValid()) {
             $context['trace_id'] = $spanContext->getTraceId();
             $context['span_id'] = $spanContext->getSpanId();
         }
-
-        $logMessage = $message . ' ' . json_encode($context);
-        match ($level) {
-            'error' => error_log("[ERROR] {$logMessage}"),
-            'warning' => error_log("[WARNING] {$logMessage}"),
-            'debug' => error_log("[DEBUG] {$logMessage}"),
-            default => error_log("[INFO] {$logMessage}"),
-        };
+        error_log(sprintf('[%s] %s %s', strtoupper($level), $message, json_encode($context)));
     }
 }

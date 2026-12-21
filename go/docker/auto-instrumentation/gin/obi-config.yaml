@@ -1,26 +1,60 @@
-# OpenTelemetry eBPF Instrumentation (OBI) configuration.
+# OpenTelemetry eBPF Instrumentation (OBI) configuration, Config v2 schema.
 #
-# Verified against OBI v0.10.0 (pkg/obi/config.go).
+# Written for OBI v1.0.1 against devdocs/config/version-2.0 (config-v2.md and
+# migration.md at that tag). Config v2 is a standard OpenTelemetry declarative
+# configuration document; everything OBI-specific lives under extensions.obi.
 #
-# Endpoints and credentials are NOT set here — they come from the standard
-# OTEL_EXPORTER_OTLP_* environment variables in docker-compose.yaml, so there is
-# a single source of truth and no risk of committing a token.
+# OBI expands the ${...} references below (with :- fallbacks) from its own
+# environment when it loads this file. Under Config v2 that is the only way OTEL_EBPF_* and
+# OTEL_EXPORTER_OTLP_*_ENDPOINT settings reach OBI: they are no longer applied
+# as an implicit overlay. The exception is exporter authentication: OBI still
+# reads OTEL_EXPORTER_OTLP_TRACES_HEADERS and OTEL_EXPORTER_OTLP_METRICS_HEADERS
+# directly at runtime, so the App tokens stay in docker-compose.yaml / .env and
+# never appear in this file.
 
-# Select the process to instrument by its listening port. Matches
-# OTEL_EBPF_OPEN_PORT in compose; either mechanism works, this file documents it.
-discovery:
-  instrument:
-    - open_ports: 8090
+file_format: "1.0"
 
-# Traces pipeline. Protocol only — endpoint and headers come from the environment.
-otel_traces_export:
-  protocol: http/protobuf
+# OBI's own log verbosity (debug, info, warn, error).
+log_level: ${OTEL_EBPF_LOG_LEVEL:-info}
 
-# Metrics pipeline.
-#   application      - RED metrics (rate, errors, duration) per service
-#   application_span - span-derived metrics
-otel_metrics_export:
-  protocol: http/protobuf
-  features:
-    - application
-    - application_span
+# Traces: OTLP/HTTP protobuf to the Sematext managed endpoint. The endpoint is
+# per-signal, so it carries the /v1/traces path and is used verbatim.
+tracer_provider:
+  processors:
+    - batch:
+        exporter:
+          otlp_http:
+            endpoint: ${SEMATEXT_OTLP_ENDPOINT:-https://otlp-receiver.sematext.com}/v1/traces
+            encoding: protobuf
+
+# Metrics: OTLP/HTTP protobuf (the only encoding OBI accepts for metrics).
+meter_provider:
+  readers:
+    - periodic:
+        exporter:
+          otlp_http:
+            endpoint: ${SEMATEXT_OTLP_ENDPOINT:-https://otlp-receiver.sematext.com}/v1/metrics
+            encoding: protobuf
+
+extensions:
+  obi:
+    version: "2.0"
+    capture:
+      # Instrument only the process listening on the app port. With
+      # default_action: exclude, nothing else in the shared PID namespace
+      # (including OBI itself) is captured.
+      policy:
+        default_action: exclude
+      rules:
+        - action: include
+          match:
+            process:
+              open_ports: "${OTEL_EBPF_OPEN_PORT:-8090}"
+      # Metric families:
+      #   application           RED metrics (rate, errors, duration) per service
+      #   application_span_otel span-derived metrics with OpenTelemetry names
+      #                         (replaces the deprecated application_span)
+      metrics:
+        features:
+          - application
+          - application_span_otel
