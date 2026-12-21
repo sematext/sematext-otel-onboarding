@@ -9,6 +9,7 @@ import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.http.metrics.OtlpHttpMetricExporter;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.autoconfigure.ResourceConfiguration;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
@@ -16,7 +17,7 @@ import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
-import io.opentelemetry.semconv.ResourceAttributes;
+import io.opentelemetry.semconv.ServiceAttributes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,11 +32,8 @@ public class OpenTelemetryConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(OpenTelemetryConfig.class);
 
-    @Value("${OTEL_SERVICE_NAME:java-spring-docker-manual}")
-    private String serviceName;
-
-    @Value("${OTEL_SERVICE_VERSION:1.0.0}")
-    private String serviceVersion;
+    // Used only when OTEL_SERVICE_NAME (or service.name in OTEL_RESOURCE_ATTRIBUTES) is not set.
+    private static final String FALLBACK_SERVICE_NAME = "java-spring-docker-manual";
 
     @Value("${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4338/v1/traces}")
     private String tracesEndpoint;
@@ -46,19 +44,20 @@ public class OpenTelemetryConfig {
     @Value("${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:http://localhost:4328/v1/logs}")
     private String logsEndpoint;
 
+    private String serviceName;
     private SdkTracerProvider sdkTracerProvider;
     private SdkMeterProvider sdkMeterProvider;
     private SdkLoggerProvider sdkLoggerProvider;
 
     @Bean
     public OpenTelemetry openTelemetry() {
-        // Create resource with service information
-        Resource resource = Resource.getDefault().merge(
-            Resource.create(Attributes.builder()
-                .put(ResourceAttributes.SERVICE_NAME, serviceName)
-                .put(ResourceAttributes.SERVICE_VERSION, serviceVersion)
-                .build())
-        );
+        // Build the resource: SDK defaults, then the hardcoded fallback service name, then the
+        // standard OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES environment variables.
+        // Later merges win, so values from the environment override the fallback.
+        Resource resource = Resource.getDefault()
+            .merge(Resource.create(Attributes.of(ServiceAttributes.SERVICE_NAME, FALLBACK_SERVICE_NAME)))
+            .merge(ResourceConfiguration.createEnvironmentResource());
+        serviceName = resource.getAttribute(ServiceAttributes.SERVICE_NAME);
 
         // Configure trace exporter
         OtlpHttpSpanExporter spanExporter = OtlpHttpSpanExporter.builder()
@@ -109,7 +108,7 @@ public class OpenTelemetryConfig {
 
         logger.info("=== OpenTelemetry Manual Instrumentation Configured ===");
         logger.info("Service Name: {}", serviceName);
-        logger.info("Service Version: {}", serviceVersion);
+        logger.info("Service Version: {}", resource.getAttribute(ServiceAttributes.SERVICE_VERSION));
         logger.info("Traces Endpoint: {}", tracesEndpoint);
         logger.info("Metrics Endpoint: {}", metricsEndpoint);
         logger.info("Logs Endpoint: {}", logsEndpoint);
@@ -120,7 +119,7 @@ public class OpenTelemetryConfig {
 
     @Bean
     public Tracer tracer(OpenTelemetry openTelemetry) {
-        return openTelemetry.getTracer(serviceName, serviceVersion);
+        return openTelemetry.getTracer(serviceName);
     }
 
     @Bean

@@ -1,45 +1,54 @@
-import os
 import logging
-from opentelemetry import trace, metrics
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+import os
+
+from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource, SERVICE_NAME, SERVICE_VERSION
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.instrumentation.flask import FlaskInstrumentor
-from opentelemetry.instrumentation.requests import RequestsInstrumentor
+from opentelemetry.sdk.resources import (
+    SERVICE_NAME,
+    SERVICE_VERSION,
+    OTELResourceDetector,
+    Resource,
+)
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+# Fallbacks only: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win when set.
+DEFAULT_SERVICE_NAME = 'python-flask-k8s-manual'
+DEFAULT_SERVICE_VERSION = '1.0.0'
+
+# Per-signal OTLP/HTTP endpoints, used verbatim (they already carry the /v1/<signal> path).
+DEFAULT_TRACES_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces'
+DEFAULT_METRICS_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics'
+DEFAULT_LOGS_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs'
+
+
+def build_resource():
+    """Hardcoded fallbacks, overridden by OTEL_SERVICE_NAME / OTEL_RESOURCE_ATTRIBUTES."""
+    fallback = Resource.create({
+        SERVICE_NAME: DEFAULT_SERVICE_NAME,
+        SERVICE_VERSION: DEFAULT_SERVICE_VERSION,
+    })
+    return fallback.merge(OTELResourceDetector().detect())
+
 
 def configure_opentelemetry():
     """Configure OpenTelemetry with manual instrumentation for Flask"""
 
-    # Get configuration from environment or use defaults
-    service_name = os.getenv('OTEL_SERVICE_NAME', 'python-flask-k8s-manual')
-    service_version = os.getenv('OTEL_SERVICE_VERSION', '1.0.0')
+    traces_endpoint = os.getenv('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', DEFAULT_TRACES_ENDPOINT)
+    metrics_endpoint = os.getenv('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', DEFAULT_METRICS_ENDPOINT)
+    logs_endpoint = os.getenv('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', DEFAULT_LOGS_ENDPOINT)
 
-    traces_endpoint = os.getenv(
-        'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
-        os.getenv('OTEL_EXPORTER_OTLP_ENDPOINT', 'http://st-agent-sematext-agent.sematext.svc.cluster.local:4338')
-    )
-    metrics_endpoint = os.getenv(
-        'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
-        'http://st-agent-sematext-agent.sematext.svc.cluster.local:4318'
-    )
-    logs_endpoint = os.getenv(
-        'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',
-        'http://st-agent-sematext-agent.sematext.svc.cluster.local:4328'
-    )
-
-    # Create resource with service information
-    resource = Resource.create({
-        SERVICE_NAME: service_name,
-        SERVICE_VERSION: service_version,
-    })
+    resource = build_resource()
 
     # Configure Tracing
     trace_provider = TracerProvider(resource=resource)
@@ -78,8 +87,8 @@ def configure_opentelemetry():
     RequestsInstrumentor().instrument()
 
     print('=== OpenTelemetry Manual Instrumentation Configured ===')
-    print(f'Service Name: {service_name}')
-    print(f'Service Version: {service_version}')
+    print(f'Service Name: {resource.attributes.get(SERVICE_NAME)}')
+    print(f'Service Version: {resource.attributes.get(SERVICE_VERSION)}')
     print(f'Traces Endpoint: {traces_endpoint}')
     print(f'Metrics Endpoint: {metrics_endpoint}')
     print(f'Logs Endpoint: {logs_endpoint}')

@@ -3,7 +3,12 @@ const { configureOpenTelemetry } = require('./otel-config');
 configureOpenTelemetry();
 
 const express = require('express');
+const pino = require('pino');
 const { trace } = require('@opentelemetry/api');
+
+// pino is auto-instrumented: each record is also shipped as an OTLP log,
+// correlated with the active span
+const logger = pino();
 
 const app = express();
 const port = process.env.PORT || 8080;
@@ -19,7 +24,7 @@ app.get('/ready', (req, res) => {
 
 // Root endpoint
 app.get('/', (req, res) => {
-    console.log('Root endpoint accessed');
+    logger.info('Root endpoint accessed');
     res.json({
         message: 'Hello from Sematext OpenTelemetry Example!',
         service: process.env.OTEL_SERVICE_NAME || 'nodejs-express-auto',
@@ -30,7 +35,7 @@ app.get('/', (req, res) => {
 // Users endpoint with custom span attributes
 app.get('/users/:id', async (req, res) => {
     const userId = req.params.id;
-    console.log(`Fetching user with ID: ${userId}`);
+    logger.info(`Fetching user with ID: ${userId}`);
 
     // Get current span (created automatically by auto-instrumentation)
     const span = trace.getActiveSpan();
@@ -44,7 +49,7 @@ app.get('/users/:id', async (req, res) => {
     // Simulate database call
     await new Promise(resolve => setTimeout(resolve, 100));
 
-    console.log(`Successfully retrieved user ${userId}`);
+    logger.info(`Successfully retrieved user ${userId}`);
 
     res.json({
         id: userId,
@@ -55,7 +60,7 @@ app.get('/users/:id', async (req, res) => {
 
 // Slow endpoint
 app.get('/slow', async (req, res) => {
-    console.log('Slow endpoint called - simulating delay');
+    logger.info('Slow endpoint called - simulating delay');
 
     const span = trace.getActiveSpan();
     if (span) {
@@ -65,13 +70,13 @@ app.get('/slow', async (req, res) => {
     // Simulate slow operation
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    console.log('Slow operation completed');
+    logger.info('Slow operation completed');
     res.json({ message: 'This took 2 seconds!' });
 });
 
 // Error endpoint
 app.get('/error', (req, res) => {
-    console.error('Error endpoint called - throwing intentional error');
+    logger.error('Error endpoint called - throwing intentional error');
 
     const span = trace.getActiveSpan();
     if (span) {
@@ -83,7 +88,7 @@ app.get('/error', (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-    console.error('Error occurred:', err.message);
+    logger.error({ err }, 'Error occurred');
 
     const span = trace.getActiveSpan();
     if (span) {

@@ -12,7 +12,7 @@ This example demonstrates manual OpenTelemetry instrumentation for a Node.js Exp
 
 ## Prerequisites
 
-- Node.js 14+ installed
+- Node.js 22.15+ installed (required by the current OpenTelemetry JS packages; Node.js 26 LTS recommended)
 - npm or yarn
 - Sematext Agent running on localhost
 - Sematext Apps created (Tracing, Monitoring, Logs)
@@ -31,14 +31,14 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=my-nodejs-app
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-**Note**: Explicit endpoints are required for manual instrumentation to send all three signal types (traces, metrics, logs) correctly.
+**Note**: Each signal goes to its own agent port (traces 4338, metrics 4318, logs 4328). Per-signal endpoints are used as is, so include the `/v1/<signal>` path. The example uses the OTLP/HTTP protobuf exporters (`@opentelemetry/exporter-*-otlp-proto`).
 
 ### 3. Install Sematext Agent (if not already installed)
 
@@ -130,7 +130,7 @@ curl http://localhost:8080/error
 
 1. **Traces**: Open your Sematext Tracing App to see custom spans
 2. **Metrics**: Open your Sematext Monitoring App to see HTTP metrics
-3. **Logs**: Open your Sematext Logs App to see console logs
+3. **Logs**: Open your Sematext Logs App to see the log records emitted with the OpenTelemetry logs API
 
 ## Creating Custom Spans
 
@@ -285,8 +285,9 @@ Manual instrumentation enables structured logs with automatic trace correlation:
 ### Basic Log Emission
 
 ```javascript
-const { logs } = require('@opentelemetry/api-logs');
-const { SeverityNumber } = require('@opentelemetry/api-logs');
+// The logs API is part of @opentelemetry/api (the separate
+// @opentelemetry/api-logs package is not used by the current SDK).
+const { logs, SeverityNumber } = require('@opentelemetry/api');
 
 const logger = logs.getLogger('my-app', '1.0.0');
 
@@ -336,7 +337,7 @@ emitLog('error', 'Failed to process request', { 'error.type': 'ValidationError' 
 ### Severity Levels
 
 ```javascript
-const { SeverityNumber } = require('@opentelemetry/api-logs');
+const { SeverityNumber } = require('@opentelemetry/api');
 
 // Available severity levels:
 SeverityNumber.TRACE   // Detailed trace information
@@ -352,11 +353,12 @@ SeverityNumber.FATAL   // Fatal error messages
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `nodejs-express-manual` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338` | OTLP endpoint for traces |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318` | OTLP endpoint for metrics |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328` | OTLP endpoint for logs |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Resource attributes, including the service version |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces (used as is) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics (used as is) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs (used as is) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol (the example uses the protobuf exporters) |
+| `OTEL_METRIC_EXPORT_INTERVAL` | No | `60000` | Metrics export interval in milliseconds |
 | `PORT` | No | `8080` | Application port |
 
 ## Advantages of Manual Instrumentation
@@ -423,7 +425,7 @@ const child = tracer.startSpan('child', { parent }); // Must explicitly set pare
 
 ## Next Steps
 
-- **Add metrics**: Implement custom metrics with `@opentelemetry/api-metrics`
+- **Add metrics**: Add more custom metrics with the `metrics` API from `@opentelemetry/api`
 - **Log correlation**: Add trace context to application logs
 - **Deploy to Docker**: See [Docker example](../../../docker/manual-instrumentation/express/)
 - **Deploy to Kubernetes**: See [Kubernetes example](../../../kubernetes/manual-instrumentation/express/)

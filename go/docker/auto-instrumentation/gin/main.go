@@ -28,7 +28,7 @@ import (
 	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
-	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 const (
@@ -41,16 +41,21 @@ var logger *slog.Logger
 // initLogging sets up OTLP log export. Endpoint, headers and protocol are read
 // from the OTEL_EXPORTER_OTLP_LOGS_* environment variables, so no URLs or
 // tokens appear in this source file.
+//
+// resource.New merges its options in order and later options win, so the
+// hardcoded name and version are fallbacks only: WithFromEnv runs last and
+// OTEL_SERVICE_NAME / OTEL_RESOURCE_ATTRIBUTES override them. This keeps the
+// log service name identical to the one OBI reads from the same variables.
 func initLogging(ctx context.Context) (*sdklog.LoggerProvider, error) {
 	res, err := resource.New(ctx,
-		resource.WithFromEnv(),
-		resource.WithTelemetrySDK(),
-		resource.WithContainer(),
-		resource.WithHost(),
 		resource.WithAttributes(
 			semconv.ServiceName(serviceName),
 			semconv.ServiceVersion(serviceVersion),
 		),
+		resource.WithTelemetrySDK(),
+		resource.WithContainer(),
+		resource.WithHost(),
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		return nil, err

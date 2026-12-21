@@ -1,5 +1,5 @@
 # Build stage
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 
 # Copy pom.xml and download dependencies
@@ -13,7 +13,7 @@ RUN mvn clean package -DskipTests
 # Runtime stage
 # The OTel Java agent is not included in this image.
 # It is injected at runtime via a Kubernetes init container.
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 
 # Copy built application
