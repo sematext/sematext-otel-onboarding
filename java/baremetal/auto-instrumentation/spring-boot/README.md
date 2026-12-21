@@ -101,7 +101,7 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=java-spring-baremetal-auto
-export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=development
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
 export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
@@ -185,7 +185,7 @@ The agent uses bytecode instrumentation to automatically add OpenTelemetry hooks
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `java-spring-baremetal-auto` | Service name (must match agent config) |
-| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Extra resource attributes (standard OTel variable), e.g. `service.version` |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0,deployment.environment.name=development` | Extra resource attributes (standard OTel variable) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
 | `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | Yes | `delta` | Send counters and histograms as deltas (Sematext stores sums as reported) |

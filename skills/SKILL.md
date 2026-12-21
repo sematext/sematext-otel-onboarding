@@ -42,7 +42,7 @@ Ask the user, in order:
 
 - **One token per App.** Each Tracing / Logs / Monitoring App has its own token, wired as a separate signal-specific header. Signals with no header are skipped.
 - **Auth header.** Sematext recommends `X-API-TOKEN=<token>`. The managed endpoint also accepts `Authorization=Bearer <token>` ("Bearer" is case-sensitive; if both are sent, `X-API-TOKEN` wins). The env-var path below works uniformly across SDKs.
-- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint drops data silently, with no error.
+- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint (or the reverse) is rejected with HTTP 400 `receiver rejected the payload`, which the SDK logs as a failed export.
 
 ## Flow A — Managed OTLP endpoint
 
@@ -51,9 +51,9 @@ Ask the user, in order:
 | Region | Protocol | `OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_PROTOCOL` |
 |---|---|---|---|
 | US | HTTP (default) | `https://otlp-receiver.sematext.com` | `http/protobuf` |
-| US | gRPC | `https://otlp-receiver-grpc.sematext.com:443` | `grpc` |
+| US | gRPC | `https://otlp-grpc-receiver.sematext.com:443` | `grpc` |
 | EU | HTTP (default) | `https://otlp-receiver.eu.sematext.com` | `http/protobuf` |
-| EU | gRPC | `https://otlp-receiver-grpc.eu.sematext.com:443` | `grpc` |
+| EU | gRPC | `https://otlp-grpc-receiver.eu.sematext.com:443` | `grpc` |
 
 ### Env-var block
 
@@ -182,7 +182,8 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 
 | Symptom | Likely cause |
 |---|---|
-| No data in any App within 60s | Token mismatch (region mismatch counts here too — US token on EU endpoint silently fails) |
+| Managed endpoint answers `400 receiver rejected the payload` | The token is not valid for that signal in that region: wrong region, another App type's token (e.g. Logs token in the traces header), or a mistyped token |
+| Managed endpoint answers `401` | No token reached it: the signal's header is missing or malformed. To skip a signal, set `OTEL_<SIGNAL>_EXPORTER=none` rather than leaving its header out |
 | Traces but no metrics | Auto-instrumentation doesn't enable metrics in all SDKs by default; check SDK-specific flag. PHP auto-instrumentation (Laravel) records no metrics at all |
 | Auto-instrumented but no logs | Logs endpoint not set (the SDK then posts to `localhost:4318`, the agent's metrics port), or `OTEL_LOGS_EXPORTER=none`, or the app logs through a logger the auto-instrumentation does not hook (Node.js: use pino or winston; Python: stdlib `logging`). Go `otelc` and `OBI` have limited log support; use manual. |
 | `Connection refused` on agent ports | Agent not running, or `st-agent otel enable --type <signal>` not run for that signal |

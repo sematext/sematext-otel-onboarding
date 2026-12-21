@@ -23,7 +23,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Overrides the opentelemetry-bom version managed by the Spring Boot parent,
              so every io.opentelemetry artifact below resolves to this one version. -->
-        <opentelemetry.version>1.69.0</opentelemetry.version>
+        <opentelemetry.version>1.69.1</opentelemetry.version>
         <opentelemetry-semconv.version>1.45.0</opentelemetry-semconv.version>
     </properties>
 
