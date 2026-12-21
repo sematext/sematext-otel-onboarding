@@ -28,6 +28,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// Fallback service identity, also used as the instrumentation scope name.
+// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override these on the resource
+// (see newResource in otel.go).
 const (
 	serviceName    = "go-gin-docker-manual"
 	serviceVersion = "1.0.0"

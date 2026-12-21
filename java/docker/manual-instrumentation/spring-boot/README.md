@@ -24,7 +24,7 @@ Edit `docker-compose.yaml` and update:
 
 **Region** - Set based on your Sematext Cloud region:
 ```yaml
-- REGION=EU  # US for Sematext Cloud US, EU for Sematext Cloud EU
+- REGION=US  # US for Sematext Cloud US, EU for Sematext Cloud EU
 ```
 
 **Infrastructure Token** - Replace with your Sematext Infrastructure token:
@@ -283,7 +283,7 @@ docker-compose down
    ```
 
 3. **Check OpenTelemetry initialization**:
-   Look for "OpenTelemetry initialized successfully" in logs
+   Look for "=== OpenTelemetry Manual Instrumentation Configured ===" in logs
 
 ### Spans Not Nested Properly
 
@@ -325,8 +325,8 @@ try (Scope parentScope = parentSpan.makeCurrent()) {
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes manual example](../../kubernetes/manual-instrumentation/spring-boot/)
-- **Compare with Auto**: See [Auto-Instrumentation Docker example](../auto-instrumentation/spring-boot/)
+- **Deploy to Kubernetes**: See [Kubernetes manual example](../../../kubernetes/manual-instrumentation/spring-boot/)
+- **Compare with Auto**: See [Auto-Instrumentation Docker example](../../auto-instrumentation/spring-boot/)
 - **Add custom metrics**: Extend with manual metric creation
 
 ## Resources

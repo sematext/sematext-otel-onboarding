@@ -3,10 +3,7 @@ const { configureOpenTelemetry } = require('./otel-config');
 configureOpenTelemetry();
 
 const express = require('express');
-const { trace, context, SpanStatusCode } = require('@opentelemetry/api');
-const { metrics } = require('@opentelemetry/api');
-const { logs } = require('@opentelemetry/api-logs');
-const { SeverityNumber } = require('@opentelemetry/api-logs');
+const { trace, metrics, logs, SeverityNumber, SpanStatusCode } = require('@opentelemetry/api');
 
 const app = express();
 const port = process.env.PORT || 8080;

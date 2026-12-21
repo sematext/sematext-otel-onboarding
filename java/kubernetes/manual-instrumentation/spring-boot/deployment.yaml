@@ -24,8 +24,6 @@ spec:
         # Service Configuration
         - name: OTEL_SERVICE_NAME
           value: "java-spring-k8s-manual"
-        - name: OTEL_SERVICE_VERSION
-          value: "1.0.0"
 
         # OTLP Protocol Configuration
         - name: OTEL_EXPORTER_OTLP_PROTOCOL
@@ -33,11 +31,11 @@ spec:
 
         # OTLP Exporter Endpoints
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
         - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 
         # Kubernetes Metadata
         - name: K8S_NAMESPACE
@@ -49,7 +47,7 @@ spec:
             fieldRef:
               fieldPath: metadata.name
         - name: OTEL_RESOURCE_ATTRIBUTES
-          value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+          value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 
         resources:
           requests:

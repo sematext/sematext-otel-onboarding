@@ -9,37 +9,20 @@ namespace DotnetApp.Services;
 
 public static class OpenTelemetryConfig
 {
+    // Fallbacks only: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override them.
+    private const string DefaultServiceName = "dotnet-aspnetcore-docker-manual";
+    private const string DefaultServiceVersion = "1.0.0";
+
     public static void Configure(IServiceCollection services)
     {
-        // Get configuration from environment or use defaults
-        var serviceName = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME") ?? "dotnet-aspnetcore-k8s-manual";
-        var serviceVersion = Environment.GetEnvironmentVariable("OTEL_SERVICE_VERSION") ?? "1.0.0";
-        var serviceNamespace = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAMESPACE");
+        // Per-signal endpoints are used verbatim (they must include the /v1/<signal> path).
+        // Default ports match the Sematext Agent: traces 4338, metrics 4318, logs 4328.
+        var tracesEndpoint = ResolveEndpoint("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "/v1/traces", "http://localhost:4338/v1/traces");
+        var metricsEndpoint = ResolveEndpoint("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "/v1/metrics", "http://localhost:4318/v1/metrics");
+        var logsEndpoint = ResolveEndpoint("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "/v1/logs", "http://localhost:4328/v1/logs");
 
-        var tracesEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
-            ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
-            ?? "http://localhost:4338";
-        var metricsEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT")
-            ?? "http://localhost:4318";
-        var logsEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
-            ?? "http://localhost:4328/v1/logs";
-
-        // Create resource with service information
-        var resourceBuilder = ResourceBuilder.CreateDefault()
-            .AddService(serviceName: serviceName, serviceVersion: serviceVersion);
-
-        if (!string.IsNullOrEmpty(serviceNamespace))
-        {
-            resourceBuilder.AddAttributes(new[]
-            {
-                new KeyValuePair<string, object>("service.namespace", serviceNamespace)
-            });
-        }
-
-        // Configure OpenTelemetry with manual instrumentation (unified configuration)
         services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource
-                .AddService(serviceName: serviceName, serviceVersion: serviceVersion))
+            .ConfigureResource(ConfigureResource)
             .WithTracing(tracing =>
             {
                 tracing
@@ -97,12 +80,45 @@ public static class OpenTelemetryConfig
             options.ParseStateValues = true;
         });
 
+        // Build the same resource once to print the effective service identity.
+        var resourceBuilder = ResourceBuilder.CreateEmpty();
+        ConfigureResource(resourceBuilder);
+        var attributes = resourceBuilder.Build().Attributes.ToDictionary(a => a.Key, a => a.Value);
+
         Console.WriteLine("=== OpenTelemetry Manual Instrumentation Configured ===");
-        Console.WriteLine($"Service Name: {serviceName}");
-        Console.WriteLine($"Service Version: {serviceVersion}");
+        Console.WriteLine($"Service Name: {attributes.GetValueOrDefault("service.name")}");
+        Console.WriteLine($"Service Version: {attributes.GetValueOrDefault("service.version")}");
         Console.WriteLine($"Traces Endpoint: {tracesEndpoint}");
         Console.WriteLine($"Metrics Endpoint: {metricsEndpoint}");
         Console.WriteLine($"Logs Endpoint: {logsEndpoint}");
         Console.WriteLine("=======================================================");
+    }
+
+    // Hardcoded service name and version first, then the standard environment
+    // detector (OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES), so env values win.
+    private static void ConfigureResource(ResourceBuilder resource)
+    {
+        resource
+            .AddService(serviceName: DefaultServiceName, serviceVersion: DefaultServiceVersion)
+            .AddEnvironmentVariableDetector();
+    }
+
+    // A per-signal variable is used as-is. Only the generic OTEL_EXPORTER_OTLP_ENDPOINT
+    // gets the signal path appended, as the OTLP exporter spec requires.
+    private static string ResolveEndpoint(string signalVariable, string signalPath, string fallback)
+    {
+        var signalEndpoint = Environment.GetEnvironmentVariable(signalVariable);
+        if (!string.IsNullOrWhiteSpace(signalEndpoint))
+        {
+            return signalEndpoint;
+        }
+
+        var baseEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (!string.IsNullOrWhiteSpace(baseEndpoint))
+        {
+            return baseEndpoint.TrimEnd('/') + signalPath;
+        }
+
+        return fallback;
     }
 }

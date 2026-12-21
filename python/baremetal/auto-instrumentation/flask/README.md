@@ -8,14 +8,14 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Python F
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Flask instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../manual-instrumentation/flask/) for logs support |
+| **Logs** | ✅ | Python `logging` records exported via `opentelemetry-instrumentation-logging` |
 
 ## Prerequisites
 
-- Python 3.8+ installed
+- Python 3.10+ installed (the OpenTelemetry 1.46 / 0.67b1 packages require 3.10 or newer)
 - pip package manager
 - Sematext Agent running on localhost
-- Sematext Apps created (Tracing, Monitoring)
+- Sematext Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -40,13 +40,14 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=python-flask-baremetal-auto
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-**Note**: Traces use port 4338, metrics use port 4318.
+**Note**: Traces use port 4338, metrics use port 4318, logs use port 4328. Each per-signal endpoint is used as-is, so it must include the `/v1/<signal>` path. `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` is required: `opentelemetry-distro` otherwise defaults to gRPC.
 
 ### 3. Install Sematext Agent (if not already installed)
 
@@ -60,12 +61,13 @@ sudo systemctl status sematext-agent
 
 ### 4. Configure Sematext Agent
 
-**Enable OpenTelemetry with traces and metrics:**
+**Enable OpenTelemetry with traces, metrics, and logs:**
 
 ```bash
-# Enable traces and metrics individually
+# Enable traces, metrics, and logs individually
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type traces
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type metrics
+sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type logs
 ```
 
 **Configure token group with your Sematext App tokens:**
@@ -76,6 +78,12 @@ sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
   --token-group "my-otel-group" \
   --type traces \
   --token "YOUR_TRACES_TOKEN"
+
+# Add logs token
+sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
+  --token-group "my-otel-group" \
+  --type logs \
+  --token "YOUR_LOGS_TOKEN"
 
 # Add metrics token (optional)
 sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add \
@@ -130,8 +138,7 @@ curl http://localhost:8080/error
 
 1. **Traces**: Open your Sematext Tracing App to see distributed traces
 2. **Metrics**: Open your Sematext Monitoring App to see HTTP metrics
-
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/flask/).
+3. **Logs**: Open your Sematext Logs App to see application logs
 
 ## How Auto-Instrumentation Works
 
@@ -142,10 +149,11 @@ The `opentelemetry-instrument` command automatically instruments:
 - **HTTP**: Flask request/response handling
 - **Flask**: Route handlers and middleware
 - **WSGI**: WSGI application layer
+- **Logging**: Python `logging` records, exported as OTLP logs
 
 No code changes required in your application logic!
 
-**Note**: Logs are not automatically sent via OTLP in auto-instrumentation. Print statements are written to stdout but not sent to Sematext. For logs support with OTLP export, use [manual instrumentation](../../manual-instrumentation/flask/).
+**Note**: Logs are exported through `opentelemetry-instrumentation-logging`: it attaches an OTLP handler to the root logger, and `opentelemetry-distro` defaults `OTEL_LOGS_EXPORTER=otlp`. Records written with the standard `logging` module (as `app.py` does) are sent to the logs endpoint; `print()` output is not.
 
 ### Configuration
 
@@ -154,6 +162,8 @@ The `opentelemetry-instrument` command uses environment variables to configure O
 - `OTEL_SERVICE_NAME`: Service name
 - `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: Traces endpoint
 - `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`: Metrics endpoint
+- `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`: Logs endpoint
+- `OTEL_RESOURCE_ATTRIBUTES`: Extra resource attributes such as `service.version`
 - `OTEL_EXPORTER_OTLP_PROTOCOL`: Protocol (http/protobuf)
 
 ### Adding Custom Attributes
@@ -187,10 +197,11 @@ if span:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `python-flask-baremetal-auto` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338` | OTLP endpoint for traces |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318` | OTLP endpoint for metrics |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Resource attributes (service version) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | Yes | `http/protobuf` | OTLP protocol (the distro defaults to gRPC otherwise) |
 | `PORT` | No | `8080` | Application port |
 
 ## Enabling Additional Instrumentations
@@ -245,7 +256,10 @@ opentelemetry-instrument python app.py
 
 ### Logs Not Appearing
 
-Auto-instrumentation does not support OTLP log export. Print statements are written to stdout only. For logs with OTLP export, use [manual instrumentation](../../manual-instrumentation/flask/).
+1. Check that `opentelemetry-instrumentation-logging` is installed (`pip show opentelemetry-instrumentation-logging`).
+2. Check that `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` points to port 4328 with the `/v1/logs` path. Without it, logs go to the default `http://localhost:4318/v1/logs`, which is the agent's metrics port.
+3. Log with the `logging` module at INFO or above; `print()` output is not exported.
+4. Check that logs are enabled in the agent and a logs token is configured.
 
 ### Command Not Found: opentelemetry-instrument
 
@@ -264,7 +278,7 @@ pip install opentelemetry-distro
 | **Control** | Limited | Full control |
 | **Span Attributes** | Automatic | Custom attributes |
 | **Metrics** | HTTP metrics | Custom metrics |
-| **Logs** | Not supported | Full OTLP support |
+| **Logs** | Python `logging` records | Full OTLP support, custom handler setup |
 | **Overhead** | Slightly higher | Lower |
 | **Best For** | Quick setup, standard apps | Custom logic, specific needs |
 

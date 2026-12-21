@@ -3,14 +3,13 @@
     "description": "PHP Laravel OpenTelemetry Manual Instrumentation Example",
     "type": "project",
     "require": {
-        "php": "^8.2",
-        "laravel/framework": "^11.0",
-        "open-telemetry/api": "^1.0",
-        "open-telemetry/sdk": "^1.0",
-        "open-telemetry/exporter-otlp": "^1.0",
-        "open-telemetry/opentelemetry-auto-laravel": "^0.0.27",
+        "php": "^8.3",
         "guzzlehttp/guzzle": "^7.0",
-        "ext-opentelemetry": "*"
+        "laravel/framework": "^13.0",
+        "open-telemetry/api": "^1.0",
+        "open-telemetry/exporter-otlp": "^1.0",
+        "open-telemetry/sdk": "^1.0",
+        "open-telemetry/sem-conv": "^1.45"
     },
     "autoload": {
         "psr-4": {
@@ -22,7 +21,8 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "allow-plugins": {
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "tbachert/spi": true
         }
     },
     "minimum-stability": "stable",

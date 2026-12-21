@@ -12,7 +12,7 @@ This example demonstrates manual OpenTelemetry instrumentation for a .NET ASP.NE
 
 ## Prerequisites
 
-- .NET 8.0 SDK or later installed
+- .NET 10 SDK or later installed
 - Sematext Agent running on localhost
 - Sematext Apps created (Tracing, Monitoring, Logs)
 
@@ -30,9 +30,9 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=dotnet-aspnetcore-baremetal-manual
-export OTEL_SERVICE_VERSION=1.0.0
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```

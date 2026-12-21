@@ -207,6 +207,8 @@ emit_log('info', 'Request processed', user_id=user_id)
 emit_log('error', 'Failed to process request', error_type='ValidationError')
 ```
 
+**Note**: `otel_config.py` sets the root logger and the OTLP handler to INFO, so DEBUG records (including the `emit_log('debug', ...)` calls in `app.py`) are not exported. Lower both levels to `logging.DEBUG` to send them.
+
 ## Kubernetes Configuration
 
 Same Kubernetes setup as auto-instrumentation, but with manual span creation in application code.
@@ -219,10 +221,13 @@ See [Auto-Instrumentation K8s README](../../auto-instrumentation/flask/README.md
 Manual instrumentation includes logs support:
 ```yaml
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
-Logs port: 4328 (HTTP)
+Logs port: 4328 (HTTP). `otel_config.py` passes each `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` to its exporter as-is, so it must include the `/v1/<signal>` path.
+
+**Resource attributes**
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (`service.version=1.0.0,service.namespace=$(K8S_NAMESPACE)` in `deployment.yaml`) are read by the SDK's resource detection and override the fallbacks in `otel_config.py`.
 
 ## Viewing Custom Spans in Sematext
 
@@ -340,7 +345,7 @@ with tracer.start_as_current_span('parent') as parent:
 
 3. **Test connectivity to agent**:
    ```bash
-   kubectl exec -it <pod-name> -- python -c "import urllib.request; print(urllib.request.urlopen('http://st-agent-sematext-agent.sematext.svc.cluster.local:4338').status)"
+   kubectl exec -it <pod-name> -- python -c "import socket; socket.create_connection(('sematext-agent.sematext.svc.cluster.local', 4338), 3); print('ok')"
    ```
 
 4. **Check agent configuration**:
@@ -353,7 +358,7 @@ with tracer.start_as_current_span('parent') as parent:
 ```bash
 # Test DNS resolution
 kubectl run -it --rm debug --image=busybox --restart=Never -- \
-  nslookup st-agent-sematext-agent.sematext.svc.cluster.local
+  nslookup sematext-agent.sematext.svc.cluster.local
 ```
 
 Expected output should show the agent service IP.
