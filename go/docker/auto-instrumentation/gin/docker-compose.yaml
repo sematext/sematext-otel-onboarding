@@ -16,7 +16,7 @@ services:
       # app's log SDK reads the same variables, so all three signals land under
       # one service in Sematext.
       - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-go-gin-docker-auto}
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=development
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment=development
 
       # OBI does not export logs, so the app ships its own logs via OTLP.
       # Traces and metrics come from OBI below.

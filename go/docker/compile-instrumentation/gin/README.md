@@ -108,7 +108,7 @@ Set in [`docker-compose.yaml`](docker-compose.yaml):
 | Variable | Purpose |
 |---|---|
 | `OTEL_SERVICE_NAME` | Service identity that groups telemetry in Sematext |
-| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment=development`) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |

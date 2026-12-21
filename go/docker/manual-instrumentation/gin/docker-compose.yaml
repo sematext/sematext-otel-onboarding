@@ -55,7 +55,7 @@ services:
       # Service identity: this is what groups telemetry in Sematext. These
       # override the fallback name and version hardcoded in main.go.
       - OTEL_SERVICE_NAME=go-gin-docker-manual
-      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment.name=development
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0,deployment.environment=development
 
       # The Sematext Agent listens on a different port per signal, so each
       # signal needs its own endpoint. Per-signal endpoints are full URLs: the

@@ -85,7 +85,7 @@ All configuration is via standard `OTEL_*` environment variables: there are no e
 | Variable | Purpose |
 |---|---|
 | `OTEL_SERVICE_NAME` | Service identity that groups telemetry in Sematext |
-| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment=development`) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |
@@ -174,7 +174,7 @@ Use the `ctx` returned by `tracer.Start`, and pass it down. Reusing the parent `
 - **Sampling**: this example exports every span. Under real traffic, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1`.
 - **Resource limits**: add `deploy.resources.limits` for the app and agent.
 - **Metric interval**: 30s here; raise it to reduce data volume.
-- **`deployment.environment.name`**: set it per environment (in `OTEL_RESOURCE_ATTRIBUTES`) so staging and production telemetry stay separable.
+- **`deployment.environment`**: set it per environment (in `OTEL_RESOURCE_ATTRIBUTES`) so staging and production telemetry stay separable. The Sematext Service Map filters read this key. Newer semantic conventions rename it to `deployment.environment.name`, which Sematext does not read yet.
 
 ## Resources
 
