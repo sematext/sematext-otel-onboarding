@@ -17,7 +17,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 // shutdownFunc releases the SDK providers. Call it before the process exits so
@@ -107,19 +107,20 @@ func setupOTel(ctx context.Context) (shutdownFunc, error) {
 // newResource describes this service. service.name is what groups telemetry in
 // Sematext, so it must be set consistently across all three signals.
 //
-// resource.New merges in the OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME
-// environment variables via WithFromEnv, and those take precedence over the
-// defaults supplied here.
+// resource.New merges its options in order, and a later option overrides an
+// earlier one on the same key. The hardcoded service name and version go first
+// so they act only as fallbacks; WithFromEnv goes last so OTEL_SERVICE_NAME and
+// OTEL_RESOURCE_ATTRIBUTES (for example service.version=1.0.0) take precedence.
 func newResource(ctx context.Context) (*resource.Resource, error) {
 	return resource.New(ctx,
-		resource.WithFromEnv(),
-		resource.WithTelemetrySDK(),
-		resource.WithProcess(),
-		resource.WithContainer(),
-		resource.WithHost(),
 		resource.WithAttributes(
 			semconv.ServiceName(serviceName),
 			semconv.ServiceVersion(serviceVersion),
 		),
+		resource.WithTelemetrySDK(),
+		resource.WithProcess(),
+		resource.WithContainer(),
+		resource.WithHost(),
+		resource.WithFromEnv(),
 	)
 }

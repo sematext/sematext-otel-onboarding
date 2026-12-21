@@ -10,7 +10,7 @@ ASP.NET Core application examples with OpenTelemetry instrumentation for Sematex
 | **Docker** | [ASP.NET Core Auto](docker/auto-instrumentation/aspnetcore/) | [ASP.NET Core Manual](docker/manual-instrumentation/aspnetcore/) |
 | **Kubernetes** | [ASP.NET Core Auto](kubernetes/auto-instrumentation/aspnetcore/) | [ASP.NET Core Manual](kubernetes/manual-instrumentation/aspnetcore/) |
 
-**Auto-Instrumentation**: Traces ✅ Metrics ✅ Logs ❌ (zero code changes, OpenTelemetry .NET Automatic Instrumentation)
+**Auto-Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (zero code changes, OpenTelemetry .NET Automatic Instrumentation)
 
 **Manual Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (full control, custom spans, complete observability)
 

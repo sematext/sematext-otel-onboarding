@@ -10,9 +10,11 @@ Laravel application examples with OpenTelemetry instrumentation for Sematext Clo
 | **Docker** | [Laravel Auto](docker/auto-instrumentation/laravel/) | [Laravel Manual](docker/manual-instrumentation/laravel/) |
 | **Kubernetes** | [Laravel Auto](kubernetes/auto-instrumentation/laravel/) | [Laravel Manual](kubernetes/manual-instrumentation/laravel/) |
 
-**Auto-Instrumentation**: Traces ✅ Metrics ✅ Logs ❌ (zero code changes, ext-opentelemetry extension)
+**Auto-Instrumentation**: Traces ✅ Metrics ❌ Logs ✅ (zero code changes, `ext-opentelemetry` extension plus `opentelemetry-auto-laravel`; Laravel `Log::` calls are exported as OTLP logs, and auto-laravel records no metrics)
 
-**Manual Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (full control, custom spans, complete observability)
+**Manual Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (full control, custom spans, OTLP log records; SDK packages only, no extension needed)
+
+**Versions**: Laravel 13, PHP 8.3+ (Docker images use `php:8.5-cli`), `ext-opentelemetry` 1.5.0, `opentelemetry-auto-laravel` 1.12+, OpenTelemetry PHP SDK 1.x.
 
 ## Resources
 

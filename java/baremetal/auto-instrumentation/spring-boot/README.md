@@ -12,7 +12,7 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Java Spr
 
 ## Prerequisites
 
-- Java 21+ installed
+- Java 25+ installed (the pom compiles for Java 25)
 - Maven 3.6+ installed
 - Sematext Agent running on localhost
 - Sematext Apps created (Tracing, Monitoring, Logs)
@@ -29,11 +29,11 @@ This will compile your application and create an executable JAR file in the `tar
 
 ### 2. Download OpenTelemetry Java Agent
 
-Download the latest OpenTelemetry Java Agent JAR:
+Download the OpenTelemetry Java Agent JAR (pinned release v2.34.0; check the [releases page](https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases) for newer versions):
 
 ```bash
 curl -L -o opentelemetry-javaagent.jar \
-  https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.21.0/opentelemetry-javaagent.jar
+  https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar
 ```
 
 ### 3. Install Sematext Agent (if not already installed)
@@ -101,7 +101,7 @@ Set environment variables for OpenTelemetry:
 
 ```bash
 export OTEL_SERVICE_NAME=java-spring-baremetal-auto
-export OTEL_SERVICE_VERSION=1.0.0
+export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
@@ -184,7 +184,7 @@ The agent uses bytecode instrumentation to automatically add OpenTelemetry hooks
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_SERVICE_NAME` | Yes | `java-spring-baremetal-auto` | Service name (must match agent config) |
-| `OTEL_SERVICE_VERSION` | No | `1.0.0` | Service version |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | `service.version=1.0.0` | Extra resource attributes (standard OTel variable), e.g. `service.version` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Yes | `http://localhost:4338/v1/traces` | OTLP endpoint for traces |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Yes | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |
@@ -249,7 +249,7 @@ The agent uses bytecode instrumentation to automatically add OpenTelemetry hooks
 
 2. **Check Java version**:
    ```bash
-   java -version  # Should be 17+
+   java -version  # Should be 25+
    ```
 
 3. **Verify -javaagent path is correct**:

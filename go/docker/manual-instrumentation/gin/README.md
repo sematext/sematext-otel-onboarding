@@ -16,7 +16,7 @@ This is the recommended starting point for Go: it runs anywhere Docker runs (inc
 
 - Docker and Docker Compose
 - A Sematext Cloud account with a Tracing App, a Monitoring App and a Logs App
-- Go 1.25+ (only if you want to run outside Docker)
+- Go 1.26+ (only if you want to run outside Docker; the image builds with Go 1.27)
 
 ## Quick Start
 
@@ -80,18 +80,20 @@ Two files, split by responsibility:
 
 ### Configuration
 
-All configuration is via standard `OTEL_*` environment variables — there are no endpoints or tokens in the Go source. Set in [`docker-compose.yaml`](docker-compose.yaml):
+All configuration is via standard `OTEL_*` environment variables: there are no endpoints or tokens in the Go source. Set in [`docker-compose.yaml`](docker-compose.yaml):
 
 | Variable | Purpose |
 |---|---|
 | `OTEL_SERVICE_NAME` | Service identity that groups telemetry in Sematext |
-| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (version, environment) |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces port (`4338`) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics port (`4318`) |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs port (`4328`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes (`service.version=1.0.0,deployment.environment.name=development`) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Agent traces endpoint (`http://sematext-agent:4338/v1/traces`) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Agent metrics endpoint (`http://sematext-agent:4318/v1/metrics`) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Agent logs endpoint (`http://sematext-agent:4328/v1/logs`) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
 
-> The Sematext Agent uses a **separate port per signal**, so each signal needs its own endpoint variable rather than a single shared `OTEL_EXPORTER_OTLP_ENDPOINT`. These are treated as absolute URLs — the SDK posts directly to them and does not append `/v1/traces`.
+> The Sematext Agent uses a **separate port per signal**, so each signal needs its own endpoint variable rather than a single shared `OTEL_EXPORTER_OTLP_ENDPOINT`. Per-signal endpoints are used verbatim (the SDK appends no path), so each value includes its `/v1/<signal>` path.
+
+`OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` take precedence over the `serviceName` / `serviceVersion` constants in `main.go`, which are only fallbacks: `newResource` in [`otel.go`](otel.go) applies the hardcoded values first and `resource.WithFromEnv()` last.
 
 ## Instrumentation Patterns
 
@@ -140,9 +142,9 @@ Telemetry is batched, so an abrupt exit drops whatever is buffered. `main` traps
 
 ```bash
 export OTEL_SERVICE_NAME=go-gin-manual
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318
-export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 go run .
 ```
 
@@ -172,7 +174,7 @@ Use the `ctx` returned by `tracer.Start`, and pass it down. Reusing the parent `
 - **Sampling**: this example exports every span. Under real traffic, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1`.
 - **Resource limits**: add `deploy.resources.limits` for the app and agent.
 - **Metric interval**: 30s here; raise it to reduce data volume.
-- **`deployment.environment`**: set it per environment so staging and production telemetry stay separable.
+- **`deployment.environment.name`**: set it per environment (in `OTEL_RESOURCE_ATTRIBUTES`) so staging and production telemetry stay separable.
 
 ## Resources
 

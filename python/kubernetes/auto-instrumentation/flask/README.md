@@ -8,7 +8,7 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Python F
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Flask instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../../manual-instrumentation/flask/) for logs support |
+| **Logs** | ✅ | Python `logging` records exported via `opentelemetry-instrumentation-logging` |
 
 ## Prerequisites
 
@@ -39,8 +39,10 @@ helm install sematext-agent sematext/sematext-agent \
   --set region=US \
   --set otel.enabled=true \
   --set otel.traces.enabled=true \
+  --set otel.logs.enabled=true \
   --set otel.services.all-services=my-otel-group \
   --set otel.token-groups.my-otel-group.monitoring-token=your-monitoring-token \
+  --set otel.token-groups.my-otel-group.logs-token=your-logs-token \
   --set otel.token-groups.my-otel-group.traces-token=your-traces-token
 ```
 
@@ -116,9 +118,11 @@ spec:
         - name: OTEL_SERVICE_NAME
           value: "python-flask-k8s-auto"
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+        - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 **Service:**
@@ -145,17 +149,24 @@ env:
 ```
 
 **2. Agent Endpoints**
-Uses Kubernetes DNS for traces and metrics:
+Uses Kubernetes DNS for traces, metrics, and logs:
 ```yaml
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+- name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
-Format: `http://<service-name>.<namespace>.svc.cluster.local:<port>`
+Format: `http://<service-name>.<namespace>.svc.cluster.local:<port>/v1/<signal>`
 - Traces port: 4338 (HTTP)
 - Metrics port: 4318 (HTTP)
+- Logs port: 4328 (HTTP)
+
+The Helm release `sematext-agent` in namespace `sematext` creates the Service `sematext-agent.sematext.svc.cluster.local`. Per-signal endpoints are used as-is, so each must include its `/v1/<signal>` path. `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` is required: `opentelemetry-distro` otherwise defaults to gRPC.
+
+Logs are exported through `opentelemetry-instrumentation-logging`: it attaches an OTLP handler to the root logger, and `opentelemetry-distro` defaults `OTEL_LOGS_EXPORTER=otlp`. Records written with the standard `logging` module (as `app.py` does) are sent to the logs endpoint; `print()` output is not.
 
 **3. Health Checks**
 ```yaml
@@ -279,7 +290,7 @@ kubectl delete -f deployment.yaml
 
 3. **Test connectivity to agent**:
    ```bash
-   kubectl exec -it <pod-name> -- python -c "import urllib.request; print(urllib.request.urlopen('http://st-agent-sematext-agent.sematext.svc.cluster.local:4338').status)"
+   kubectl exec -it <pod-name> -- python -c "import socket; socket.create_connection(('sematext-agent.sematext.svc.cluster.local', 4338), 3); print('ok')"
    ```
 
 4. **Check agent configuration**:
@@ -292,7 +303,7 @@ kubectl delete -f deployment.yaml
 ```bash
 # Test DNS resolution
 kubectl run -it --rm debug --image=busybox --restart=Never -- \
-  nslookup st-agent-sematext-agent.sematext.svc.cluster.local
+  nslookup sematext-agent.sematext.svc.cluster.local
 ```
 
 Expected output should show the agent service IP.
@@ -342,7 +353,10 @@ kind: ConfigMap
 metadata:
   name: otel-config
 data:
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
 ---
 # In Deployment
 envFrom:

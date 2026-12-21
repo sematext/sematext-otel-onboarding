@@ -8,13 +8,13 @@ This example demonstrates automatic OpenTelemetry instrumentation for a Node.js 
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and Express instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../manual-instrumentation/express/) for logs support |
+| **Logs** | ✅ | pino log records via `@opentelemetry/instrumentation-pino`, correlated with traces |
 
 ## Prerequisites
 
 - Docker installed
 - Docker Compose installed
-- Sematext Cloud account with Apps created (Tracing, Monitoring)
+- Sematext Cloud account with Apps created (Tracing, Monitoring, Logs)
 
 ## Quick Start
 
@@ -35,6 +35,7 @@ Edit `docker-compose.yaml` and update:
 **App Tokens** - Replace with your actual Sematext App tokens:
 ```yaml
 - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=your-monitoring-token
+- OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=your-logs-token
 - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=your-traces-token
 - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
 ```
@@ -100,8 +101,7 @@ docker-compose logs -f sematext-agent
 
 1. **Traces**: Open your Sematext Tracing App
 2. **Metrics**: Open your Sematext Monitoring App
-
-**Note**: Logs are not supported in auto-instrumentation. For logs support, see the [manual instrumentation example](../../manual-instrumentation/express/).
+3. **Logs**: Open your Sematext Logs App to see the application's pino log records (plain `console.log` output is not sent)
 
 ## Docker Compose Architecture
 
@@ -127,15 +127,18 @@ nodejs-app:
     - "8080:8080"
   environment:
     - OTEL_SERVICE_NAME=nodejs-express-auto
-    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338
-    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318
+    - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+    - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+    - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+    - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
+    - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
   depends_on:
     - sematext-agent
 ```
 
 **Key points:**
 - Uses service name `sematext-agent` (Docker DNS resolution)
-- Traces sent to port 4338, metrics to port 4318
+- Traces sent to port 4338, metrics to port 4318, logs to port 4328 (OTLP/HTTP protobuf)
 - Depends on agent starting first
 - Exposes port 8080 to host
 
@@ -145,9 +148,11 @@ The `sematext-agent` service configuration:
 
 ```yaml
 sematext-agent:
-  image: sematext/agent:latest
+  image: sematext/agent:latest-4
   environment:
     - OTEL_ENABLED=true
+    - OTEL_LOGS_ENABLED=true
+    - OTEL_TRACES_ENABLED=true
     - OTEL_MY_TOKEN_GROUP_SERVICES=all-services
   ports:
     - "4317:4317"  # Metrics gRPC
@@ -160,15 +165,15 @@ sematext-agent:
 
 ## Dockerfile
 
-The application uses a multi-stage build for efficiency:
+The application image is a single-stage build on the Node.js 26 LTS Alpine image:
 
 ```dockerfile
-FROM node:18-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install --only=production
+RUN npm install --omit=dev
 
 COPY . .
 
@@ -207,9 +212,11 @@ docker-compose up -d
 | Variable | Value | Description |
 |----------|-------|-------------|
 | `OTEL_SERVICE_NAME` | `nodejs-express-auto` | Service identifier |
-| `OTEL_SERVICE_VERSION` | `1.0.0` | Service version |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338` | Traces endpoint (Docker DNS) |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318` | Metrics endpoint (Docker DNS) |
+| `OTEL_RESOURCE_ATTRIBUTES` | `service.version=1.0.0` | Resource attributes, including the service version |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338/v1/traces` | Traces endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318/v1/metrics` | Metrics endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://sematext-agent:4328/v1/logs` | Logs endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | OTLP protocol (the example uses the protobuf exporters) |
 | `PORT` | `8080` | Application port |
 
 ### Agent Container
@@ -218,6 +225,7 @@ docker-compose up -d
 |----------|-------|-------------|
 | `OTEL_ENABLED` | `true` | Enable OpenTelemetry |
 | `OTEL_METRICS_ENABLED` | `true` | Enable metrics (port 4318) |
+| `OTEL_LOGS_ENABLED` | `true` | Enable logs (port 4328) |
 | `OTEL_TRACES_ENABLED` | `true` | Enable traces (port 4338) |
 | `OTEL_MY_TOKEN_GROUP_*` | Token values | Sematext App tokens |
 
@@ -274,7 +282,7 @@ docker-compose up -d --build
 
 4. **Test connectivity**:
    ```bash
-   docker-compose exec nodejs-app curl -v http://sematext-agent:4338
+   docker-compose exec nodejs-app wget -S -O- http://sematext-agent:4338/v1/traces
    ```
 
 ### Application Won't Start
@@ -316,6 +324,7 @@ Don't hardcode tokens in docker-compose.yaml. Use Docker secrets or environment 
 ```bash
 # Create .env file (add to .gitignore!)
 MONITORING_TOKEN=your-monitoring-token
+LOGS_TOKEN=your-logs-token
 TRACES_TOKEN=your-traces-token
 ```
 
@@ -323,6 +332,7 @@ TRACES_TOKEN=your-traces-token
 # In docker-compose.yaml
 environment:
   - OTEL_MY_TOKEN_GROUP_MONITORING_TOKEN=${MONITORING_TOKEN}
+  - OTEL_MY_TOKEN_GROUP_LOGS_TOKEN=${LOGS_TOKEN}
   - OTEL_MY_TOKEN_GROUP_TRACES_TOKEN=${TRACES_TOKEN}
 ```
 
@@ -351,7 +361,7 @@ Add Docker health checks:
 nodejs-app:
   # ... other config ...
   healthcheck:
-    test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+    test: ["CMD", "wget", "-q", "-O-", "http://localhost:8080/health"]
     interval: 30s
     timeout: 10s
     retries: 3
@@ -360,9 +370,9 @@ nodejs-app:
 
 ## Next Steps
 
-- **Deploy to Kubernetes**: See [Kubernetes example](../../kubernetes/auto-instrumentation/express/)
+- **Deploy to Kubernetes**: See [Kubernetes example](../../../kubernetes/auto-instrumentation/express/)
 - **Add databases**: Extend docker-compose with PostgreSQL, MongoDB, etc.
-- **Try manual instrumentation**: See [Manual Docker example](../manual-instrumentation/express/)
+- **Try manual instrumentation**: See [Manual Docker example](../../manual-instrumentation/express/)
 
 ## Resources
 

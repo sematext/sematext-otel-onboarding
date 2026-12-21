@@ -14,6 +14,8 @@ Spring Boot application examples with OpenTelemetry instrumentation for Sematext
 
 **Manual Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (full control, custom spans, complete observability)
 
+**Versions**: Java 25, Spring Boot 4.2.0, OpenTelemetry Java agent v2.34.0 (auto), OpenTelemetry Java SDK 1.69.0 with semantic conventions 1.45.0 (manual).
+
 ## OTel Java Agent Deployment Methods
 
 The auto-instrumentation examples use different agent deployment strategies depending on the environment:

@@ -10,7 +10,7 @@ Flask application examples with OpenTelemetry instrumentation for Sematext Cloud
 | **Docker** | [Flask Auto](docker/auto-instrumentation/flask/) | [Flask Manual](docker/manual-instrumentation/flask/) |
 | **Kubernetes** | [Flask Auto](kubernetes/auto-instrumentation/flask/) | [Flask Manual](kubernetes/manual-instrumentation/flask/) |
 
-**Auto-Instrumentation**: Traces ✅ Metrics ✅ Logs ❌ (zero code changes, opentelemetry-instrument command)
+**Auto-Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (zero code changes, opentelemetry-instrument command; logs via `opentelemetry-instrumentation-logging`)
 
 **Manual Instrumentation**: Traces ✅ Metrics ✅ Logs ✅ (full control, custom spans, complete observability)
 
