@@ -7,7 +7,7 @@ Everything you need to instrument applications with OpenTelemetry and send telem
 This repository covers both sides of the OpenTelemetry onboarding story — runnable code you can copy from, and an AI skill that walks you through the setup conversationally. Two flows are demonstrated:
 
 - **Sematext Agent** — the service ships OTLP locally to a running Sematext Agent which forwards to Sematext Cloud. Covered by the per-language examples below. See [Sematext Agent OpenTelemetry docs](https://sematext.com/docs/agents/sematext-agent/opentelemetry/).
-- **Managed OTLP endpoint** — the service ships OTLP directly to Sematext's hosted receiver. Used by the end-to-end multi-service example, where it's the natural fit for browser-side telemetry.
+- **Managed OTLP endpoint** (recommended for new setups): the service ships OTLP directly to Sematext's hosted receiver, no agent needed. Used by the end-to-end multi-service example and the Go eBPF example. See [Managed OTLP endpoint docs](https://sematext.com/docs/guide/managed-otlp-endpoint/).
 
 ## Quick Start
 

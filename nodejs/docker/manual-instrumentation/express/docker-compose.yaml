@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   sematext-agent:
     image: sematext/agent:latest-4
@@ -50,10 +48,10 @@ services:
     environment:
       # OpenTelemetry configuration
       - OTEL_SERVICE_NAME=nodejs-express-manual
-      - OTEL_SERVICE_VERSION=1.0.0
-      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338
-      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318
-      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328
+      - OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
       - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
       - PORT=8080
     depends_on:

@@ -4,19 +4,21 @@ Go application examples with OpenTelemetry instrumentation for Sematext Cloud.
 
 ## Examples
 
-| Environment | Manual (SDK) | Compile-time (otelc) | eBPF (OBI) |
-|-------------|--------------|----------------------|------------|
-| **Docker** | [Gin Manual](docker/manual-instrumentation/gin/) | [Gin otelc](docker/compile-instrumentation/gin/) | [Gin OBI](docker/auto-instrumentation/gin/) |
+| Environment | Example | Approach | Flow |
+|-------------|---------|----------|------|
+| **Docker** | [Gin Manual](docker/manual-instrumentation/gin/) | Manual (SDK) | App → Sematext Agent (OTLP/HTTP, per-signal ports 4338/4318/4328) → Sematext Cloud |
+| **Docker** | [Gin otelc](docker/compile-instrumentation/gin/) | Compile-time (otelc) | App → Sematext Agent (OTLP/HTTP, per-signal ports 4338/4318/4328) → Sematext Cloud |
+| **Docker** | [Gin OBI](docker/auto-instrumentation/gin/) | eBPF (OBI) | OBI (traces, metrics) and app (logs) → Sematext managed OTLP endpoint, no agent |
 
-**Manual (SDK)**: Traces ✅ Metrics ✅ Logs ✅ — full control, nested spans, custom business spans, trace-correlated logs. Runs anywhere Docker runs.
+**Manual (SDK)**: Traces ✅ Metrics ✅ Logs ✅. Full control, nested spans, custom business spans, trace-correlated logs. Runs anywhere Docker runs.
 
-**Compile-time (otelc)**: Traces ✅ Metrics ✅ Logs ⚠️ — zero code changes, zero runtime overhead, no privileged container. Instrumentation is woven in during `go build`. Route-aware spans and automatic library coverage (DB, Redis, Kafka, gRPC), but no custom business spans and a slower image build.
+**Compile-time (otelc)**: Traces ✅ Metrics ✅ Logs ⚠️. Zero code changes, zero runtime overhead, no privileged container. Instrumentation is woven in during `go build`. Route-aware spans and automatic library coverage (DB, Redis, Kafka, gRPC), but no custom business spans and a slower image build.
 
-**eBPF (OBI)**: Traces ✅ Metrics ✅ Logs ⚠️ — zero code changes via [OpenTelemetry eBPF Instrumentation](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation). **Linux hosts only**, requires privileged containers, HTTP-boundary spans only, logs cannot be correlated with traces, and OBI is `v0` with breaking changes expected between releases.
+**eBPF (OBI)**: Traces ✅ Metrics ✅ Logs ⚠️. Zero code changes via [OpenTelemetry eBPF Instrumentation](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation) (pinned to v1.0.1, Config v2). **Linux hosts only**, requires privileged containers, HTTP-boundary spans only, and logs cannot be correlated with traces.
 
 ## Which should I use?
 
-Unlike most languages, Go has no runtime agent that can attach to a running process — it compiles to a static binary with no bytecode to rewrite. So "auto-instrumentation" for Go means either rewriting the build or watching the kernel, and the three examples above cover both.
+Unlike most languages, Go has no runtime agent that can attach to a running process: it compiles to a static binary with no bytecode to rewrite. So "auto-instrumentation" for Go means either rewriting the build or watching the kernel, and the three examples above cover both.
 
 | If you… | Use |
 |---|---|
