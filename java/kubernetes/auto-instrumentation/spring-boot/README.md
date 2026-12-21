@@ -102,7 +102,7 @@ Instead of baking the OTel Java agent into the Docker image, this example uses a
 ```
 Pod Startup Sequence:
 ┌─────────────────────────────────────────────────────────┐
-│ 1. Init Container (alpine:3)                            │
+│ 1. Init Container (alpine:3.25.1)                       │
 │    Downloads opentelemetry-javaagent.jar → /otel/       │
 │    (shared emptyDir volume)                             │
 └──────────────────────┬──────────────────────────────────┘
@@ -110,7 +110,8 @@ Pod Startup Sequence:
                        ▼
 ┌─────────────────────────────────────────────────────────┐
 │ 2. App Container (java-spring-k8s-auto)                 │
-│    JAVA_TOOL_OPTIONS="-javaagent:/otel/otel-agent.jar"  │
+│    JAVA_TOOL_OPTIONS=                                   │
+│      "-javaagent:/otel/opentelemetry-javaagent.jar"     │
 │    Mounts /otel/ from shared volume                     │
 │    Agent auto-instruments the app at JVM startup        │
 └─────────────────────────────────────────────────────────┘
@@ -122,9 +123,9 @@ Pod Startup Sequence:
 ```yaml
 initContainers:
   - name: otel-agent
-    image: alpine:3
+    image: alpine:3.25.1
     command: ['wget', '-O', '/otel/opentelemetry-javaagent.jar',
-      'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar']
+      'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar']
     volumeMounts:
       - name: otel-agent
         mountPath: /otel
@@ -154,18 +155,18 @@ volumes:
 | Aspect | Init Container | Baked in Dockerfile |
 |--------|---------------|---------------------|
 | **Image size** | Smaller (no agent JAR) | Larger (~20MB agent) |
-| **Agent updates** | Restart pod to get latest | Rebuild image |
+| **Agent updates** | Change the pinned URL and restart pods | Rebuild image |
 | **Image reuse** | Same image with/without instrumentation | Separate images needed |
 | **Separation of concerns** | App team owns image, platform team owns instrumentation | Coupled |
 | **Version pinning** | Change URL in manifest | Change version in Dockerfile |
 
 ### Pinning the Agent Version
 
-The default configuration downloads the latest agent version. To pin a specific version, update the init container command in `deployment.yaml`:
+The manifest pins both the init container image (`alpine:3.25.1`) and the agent release (v2.34.0), so every pod start gets the same agent. To upgrade, change the version in the init container command in `deployment.yaml` (see the [releases page](https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases)):
 
 ```yaml
 command: ['wget', '-O', '/otel/opentelemetry-javaagent.jar',
-  'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.21.0/opentelemetry-javaagent.jar']
+  'https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar']
 ```
 
 ## OpenTelemetry Configuration
@@ -181,11 +182,11 @@ env:
 - name: OTEL_EXPORTER_OTLP_PROTOCOL
   value: "http/protobuf"
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 **Kubernetes Metadata:**
@@ -199,10 +200,10 @@ env:
     fieldRef:
       fieldPath: metadata.name
 - name: OTEL_RESOURCE_ATTRIBUTES
-  value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 ```
 
-This adds namespace and pod information to all telemetry data.
+This adds the service version plus namespace and pod information to all telemetry data.
 
 ### Zero Code Changes
 
@@ -276,7 +277,7 @@ kubectl logs -l app=java-spring-k8s-auto -c otel-agent
 
 Common causes:
 - **Network issues**: The init container needs internet access to download the agent from GitHub
-- **DNS resolution**: Ensure cluster DNS is working (`alpine:3` uses `wget`)
+- **DNS resolution**: Ensure cluster DNS is working (the `alpine:3.25.1` init container uses `wget`)
 
 ### Pods Not Starting
 
@@ -302,7 +303,7 @@ kubectl get events --sort-by='.lastTimestamp'
 
 3. **Test connectivity to agent:**
    ```bash
-   kubectl exec -it <pod-name> -- curl -v http://st-agent-sematext-agent.sematext.svc.cluster.local:4318
+   kubectl exec -it <pod-name> -- wget -O- http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces
    ```
 
 ### Java Agent Not Loading

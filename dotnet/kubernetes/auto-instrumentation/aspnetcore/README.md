@@ -8,7 +8,7 @@ This example demonstrates automatic OpenTelemetry instrumentation for a .NET ASP
 |--------|-----------|-------|
 | **Traces** | ✅ | Automatic HTTP and ASP.NET Core instrumentation |
 | **Metrics** | ✅ | Automatic HTTP metrics |
-| **Logs** | ❌ | Not supported in auto-instrumentation. Use [manual instrumentation](../../manual-instrumentation/aspnetcore/) for logs support |
+| **Logs** | ✅ | Automatic `ILogger` log export (`OTEL_DOTNET_AUTO_LOGS_ENABLED`, on by default) to the logs endpoint (port 4328) |
 
 ## Prerequisites
 
@@ -39,9 +39,11 @@ helm install sematext-agent sematext/sematext-agent \
   --set region=US \
   --set otel.enabled=true \
   --set otel.traces.enabled=true \
+  --set otel.logs.enabled=true \
   --set otel.services.all-services=my-otel-group \
   --set otel.token-groups.my-otel-group.monitoring-token=your-monitoring-token \
-  --set otel.token-groups.my-otel-group.traces-token=your-traces-token
+  --set otel.token-groups.my-otel-group.traces-token=your-traces-token \
+  --set otel.token-groups.my-otel-group.logs-token=your-logs-token
 ```
 
 **Note**: Use `region=US` for Sematext Cloud US or `region=EU` for Sematext Cloud EU.
@@ -91,7 +93,7 @@ curl http://localhost:8080/api/error
 
 ### 8. View in Sematext Cloud
 
-Open your Sematext Tracing and Monitoring Apps to see telemetry data.
+Open your Sematext Tracing, Monitoring, and Logs Apps to see telemetry data.
 
 ## Kubernetes Configuration
 
@@ -116,9 +118,11 @@ spec:
         - name: OTEL_SERVICE_NAME
           value: "dotnet-aspnetcore-k8s-auto"
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+        - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 **Service:**
@@ -145,17 +149,22 @@ env:
 ```
 
 **2. Agent Endpoints**
-Uses Kubernetes DNS for traces and metrics:
+Uses Kubernetes DNS for traces, metrics, and logs:
 ```yaml
 - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-  value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+- name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```
 
 Format: `http://<service-name>.<namespace>.svc.cluster.local:<port>`
-- Traces port: 4338 (HTTP)
-- Metrics port: 4318 (HTTP)
+- Traces port: 4338 (HTTP), path `/v1/traces`
+- Metrics port: 4318 (HTTP), path `/v1/metrics`
+- Logs port: 4328 (HTTP), path `/v1/logs`
+
+Log export is on by default in the automatic instrumentation (`OTEL_DOTNET_AUTO_LOGS_ENABLED=true`). Without `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` it would send logs to port 4318, the agent's metrics port.
 
 **3. Health Checks**
 ```yaml
@@ -208,10 +217,10 @@ env:
 
 # Add to OpenTelemetry resource attributes
 - name: OTEL_RESOURCE_ATTRIBUTES
-  value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 ```
 
-This adds namespace and pod information to all telemetry data. The `service.namespace` attribute groups services logically, while `k8s.pod.name` provides the Kubernetes pod identity.
+This adds the service version plus namespace and pod information to all telemetry data. `k8s.namespace.name` and `k8s.pod.name` identify where the pod runs. `OTEL_RESOURCE_ATTRIBUTES` is the standard way to set `service.version`; the automatic instrumentation does not read an `OTEL_SERVICE_VERSION` variable.
 
 ## OpenTelemetry .NET Automatic Instrumentation
 
@@ -228,8 +237,6 @@ The Dockerfile downloads and configures the automatic instrumentation agent usin
 ENV CORECLR_ENABLE_PROFILING=1
 ENV CORECLR_PROFILER={918728DD-259F-4A6A-AC2B-B85E1B658318}
 ENV CORECLR_PROFILER_PATH=/otel-dotnet-auto/linux-x64/OpenTelemetry.AutoInstrumentation.Native.so
-ENV DOTNET_ADDITIONAL_DEPS=/otel-dotnet-auto/AdditionalDeps
-ENV DOTNET_SHARED_STORE=/otel-dotnet-auto/store
 ENV DOTNET_STARTUP_HOOKS=/otel-dotnet-auto/net/OpenTelemetry.AutoInstrumentation.StartupHook.dll
 ```
 
@@ -299,7 +306,7 @@ kubectl delete -f deployment.yaml
 
 3. **Test connectivity to agent**:
    ```bash
-   kubectl exec -it <pod-name> -- curl -v http://st-agent-sematext-agent.sematext.svc.cluster.local:4338
+   kubectl exec -it <pod-name> -- curl -v http://sematext-agent.sematext.svc.cluster.local:4338
    ```
 
 4. **Check agent configuration**:
@@ -312,7 +319,7 @@ kubectl delete -f deployment.yaml
 ```bash
 # Test DNS resolution
 kubectl run -it --rm debug --image=busybox --restart=Never -- \
-  nslookup st-agent-sematext-agent.sematext.svc.cluster.local
+  nslookup sematext-agent.sematext.svc.cluster.local
 ```
 
 Expected output should show the agent service IP.
@@ -350,6 +357,10 @@ spec:
     ports:
     - protocol: TCP
       port: 4338
+    - protocol: TCP
+      port: 4318
+    - protocol: TCP
+      port: 4328
 ```
 
 ## Production Best Practices
@@ -362,7 +373,9 @@ kind: ConfigMap
 metadata:
   name: otel-config
 data:
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ---
 # In Deployment
 envFrom:

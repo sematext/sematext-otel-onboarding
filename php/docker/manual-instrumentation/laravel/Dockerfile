@@ -1,4 +1,4 @@
-FROM php:8.3-cli
+FROM php:8.5-cli
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -8,11 +8,8 @@ RUN apt-get update && apt-get install -y \
     unzip \
     && rm -rf /var/lib/apt/lists/*
 
-# Install OpenTelemetry PHP extension
-RUN pecl install opentelemetry && docker-php-ext-enable opentelemetry
-
 # Install Composer
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer:2.11 /usr/bin/composer /usr/local/bin/composer
 
 WORKDIR /app
 

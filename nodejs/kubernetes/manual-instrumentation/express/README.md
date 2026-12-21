@@ -176,9 +176,9 @@ activeRequests.add(-1); // decrement
 Manual instrumentation enables structured logs with trace correlation:
 
 ```javascript
-const { logs } = require('@opentelemetry/api-logs');
-const { SeverityNumber } = require('@opentelemetry/api-logs');
-const { trace } = require('@opentelemetry/api');
+// The logs API is part of @opentelemetry/api (the separate
+// @opentelemetry/api-logs package is not used by the current SDK).
+const { logs, SeverityNumber, trace } = require('@opentelemetry/api');
 
 const logger = logs.getLogger('my-app', '1.0.0');
 
@@ -212,6 +212,25 @@ emitLog('error', 'Failed to process request', { 'error.type': 'ValidationError' 
 Same Kubernetes setup as auto-instrumentation, but with manual span creation in application code.
 
 See [Auto-Instrumentation K8s README](../../auto-instrumentation/express/README.md) for detailed Kubernetes configuration.
+
+The manual example sends all three signals with the OTLP/HTTP protobuf exporters. `deployment.yaml` sets:
+
+```yaml
+- name: OTEL_SERVICE_NAME
+  value: "nodejs-express-manual"
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE)"
+- name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+  value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
+- name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+  value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+- name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+  value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: "http/protobuf"
+```
+
+The per-signal endpoints are used as is. `OTEL_METRIC_EXPORT_INTERVAL` (milliseconds, default 60000) sets the metrics export interval.
 
 ## Viewing Custom Spans in Sematext
 

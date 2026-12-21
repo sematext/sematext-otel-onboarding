@@ -2,8 +2,9 @@
 
 namespace App\OpenTelemetry;
 
-use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\Contrib\Otlp\LogsExporter;
 use OpenTelemetry\Contrib\Otlp\MetricExporter;
 use OpenTelemetry\Contrib\Otlp\SpanExporter;
@@ -13,87 +14,106 @@ use OpenTelemetry\SDK\Logs\LoggerProvider;
 use OpenTelemetry\SDK\Logs\Processor\BatchLogRecordProcessor;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Resource\Detectors\Environment;
+use OpenTelemetry\SDK\Resource\Detectors\Service;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
+use OpenTelemetry\SDK\Resource\ResourceInfoFactory;
+use OpenTelemetry\SDK\Sdk;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
-use OpenTelemetry\SemConv\ResourceAttributes;
+use OpenTelemetry\SemConv\Attributes\ServiceAttributes;
 
 class OtelConfig
 {
-    private static ?TracerProvider $tracerProvider = null;
-    private static ?MeterProvider $meterProvider = null;
-    private static ?LoggerProvider $loggerProvider = null;
+    // Fallbacks only: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win when set.
+    private const DEFAULT_SERVICE_NAME = 'php-laravel-k8s-manual';
+    private const DEFAULT_SERVICE_VERSION = '1.0.0';
+
+    // Fallbacks only: the OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT variables win when set.
+    private const DEFAULT_TRACES_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces';
+    private const DEFAULT_METRICS_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics';
+    private const DEFAULT_LOGS_ENDPOINT = 'http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs';
+
+    private const CONTENT_TYPE = 'application/x-protobuf';
+
+    private static ?ScopeInterface $scope = null;
 
     public static function configure(): void
     {
-        $serviceName = env('OTEL_SERVICE_NAME', 'php-laravel-k8s-manual');
-        $serviceVersion = env('OTEL_SERVICE_VERSION', '1.0.0');
+        if (self::$scope !== null) {
+            return;
+        }
 
-        $tracesEndpoint = env(
-            'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
-            env('OTEL_EXPORTER_OTLP_ENDPOINT', 'http://st-agent-sematext-agent.sematext.svc.cluster.local:4338')
-        );
-        $metricsEndpoint = env(
-            'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
-            'http://st-agent-sematext-agent.sematext.svc.cluster.local:4318'
-        );
-        $logsEndpoint = env(
-            'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',
-            'http://st-agent-sematext-agent.sematext.svc.cluster.local:4328'
-        );
+        // Per-signal endpoints are used verbatim, as the OpenTelemetry spec requires,
+        // so they must already include the signal path (/v1/traces, /v1/metrics, /v1/logs).
+        $tracesEndpoint = env('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', self::DEFAULT_TRACES_ENDPOINT);
+        $metricsEndpoint = env('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', self::DEFAULT_METRICS_ENDPOINT);
+        $logsEndpoint = env('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', self::DEFAULT_LOGS_ENDPOINT);
 
-        // Create resource with service information
-        $resource = ResourceInfo::create(Attributes::create([
-            ResourceAttributes::SERVICE_NAME => $serviceName,
-            ResourceAttributes::SERVICE_VERSION => $serviceVersion,
-        ]));
-
-        // Configure Tracing
+        $resource = self::resource();
         $transportFactory = PsrTransportFactory::discover();
-        $traceTransport = $transportFactory->create($tracesEndpoint . '/v1/traces', 'application/x-protobuf');
-        $traceExporter = new SpanExporter($traceTransport);
-        self::$tracerProvider = TracerProvider::builder()
-            ->addSpanProcessor(new BatchSpanProcessor($traceExporter))
+        $clock = Clock::getDefault();
+
+        // Traces
+        $tracerProvider = TracerProvider::builder()
+            ->addSpanProcessor(new BatchSpanProcessor(
+                new SpanExporter($transportFactory->create($tracesEndpoint, self::CONTENT_TYPE)),
+                $clock,
+            ))
             ->setResource($resource)
             ->build();
 
-        // Configure Metrics
-        $metricTransport = $transportFactory->create($metricsEndpoint . '/v1/metrics', 'application/x-protobuf');
-        $metricExporter = new MetricExporter($metricTransport);
-        $metricReader = new ExportingReader($metricExporter);
-        self::$meterProvider = MeterProvider::builder()
-            ->addReader($metricReader)
+        // Metrics
+        $meterProvider = MeterProvider::builder()
+            ->addReader(new ExportingReader(
+                new MetricExporter($transportFactory->create($metricsEndpoint, self::CONTENT_TYPE)),
+            ))
             ->setResource($resource)
             ->build();
 
-        // Configure Logging
-        $logTransport = $transportFactory->create($logsEndpoint . '/v1/logs', 'application/x-protobuf');
-        $logExporter = new LogsExporter($logTransport);
-        self::$loggerProvider = LoggerProvider::builder()
-            ->addLogRecordProcessor(new BatchLogRecordProcessor($logExporter))
+        // Logs
+        $loggerProvider = LoggerProvider::builder()
+            ->addLogRecordProcessor(new BatchLogRecordProcessor(
+                new LogsExporter($transportFactory->create($logsEndpoint, self::CONTENT_TYPE)),
+                $clock,
+            ))
             ->setResource($resource)
             ->build();
 
-        // Register providers globally
-        Globals::registerInitializer(function () use ($resource) {
-            return Globals::configurator()
-                ->withTracerProvider(self::$tracerProvider)
-                ->withMeterProvider(self::$meterProvider)
-                ->withLoggerProvider(self::$loggerProvider)
-                ->withPropagator(TraceContextPropagator::getInstance())
-                ->create();
+        // Register the providers globally (Globals::tracerProvider() and friends).
+        // setAutoShutdown(true) flushes and shuts the providers down when the request ends.
+        self::$scope = Sdk::builder()
+            ->setTracerProvider($tracerProvider)
+            ->setMeterProvider($meterProvider)
+            ->setLoggerProvider($loggerProvider)
+            ->setPropagator(TraceContextPropagator::getInstance())
+            ->setAutoShutdown(true)
+            ->buildAndRegisterGlobal();
+
+        register_shutdown_function(static function (): void {
+            self::$scope?->detach();
+            self::$scope = null;
         });
 
-        // Ensure providers flush on process shutdown
-        register_shutdown_function([self::class, 'shutdown']);
-
-        error_log("OpenTelemetry configured: service={$serviceName}, traces={$tracesEndpoint}");
+        $serviceName = $resource->getAttributes()->get(ServiceAttributes::SERVICE_NAME);
+        error_log("OpenTelemetry configured: service={$serviceName}, traces={$tracesEndpoint}, metrics={$metricsEndpoint}, logs={$logsEndpoint}");
     }
 
-    public static function shutdown(): void
+    /**
+     * Resource from the SDK's standard detection (OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES,
+     * host, process, SDK info). The hardcoded service name and version apply only when the
+     * environment does not set them.
+     */
+    private static function resource(): ResourceInfo
     {
-        self::$tracerProvider?->shutdown();
-        self::$meterProvider?->shutdown();
-        self::$loggerProvider?->shutdown();
+        $fallback = ResourceInfo::create(Attributes::create([
+            ServiceAttributes::SERVICE_NAME => self::DEFAULT_SERVICE_NAME,
+            ServiceAttributes::SERVICE_VERSION => self::DEFAULT_SERVICE_VERSION,
+        ]));
+
+        return ResourceInfoFactory::defaultResource()
+            ->merge($fallback)
+            ->merge((new Environment())->getResource())
+            ->merge((new Service())->getResource());
     }
 }

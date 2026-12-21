@@ -25,8 +25,6 @@ spec:
         # OpenTelemetry Service Configuration
         - name: OTEL_SERVICE_NAME
           value: "dotnet-aspnetcore-k8s-auto"
-        - name: OTEL_SERVICE_VERSION
-          value: "1.0.0"
 
         # Kubernetes metadata (capture namespace for resource attributes)
         - name: K8S_NAMESPACE
@@ -38,13 +36,15 @@ spec:
             fieldRef:
               fieldPath: metadata.name
         - name: OTEL_RESOURCE_ATTRIBUTES
-          value: "service.namespace=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+          value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 
         # OpenTelemetry Exporter Configuration
         - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4338"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
-          value: "http://st-agent-sematext-agent.sematext.svc.cluster.local:4318"
+          value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+        - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+          value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
         - name: OTEL_EXPORTER_OTLP_PROTOCOL
           value: "http/protobuf"
 

@@ -2,15 +2,16 @@
  * Express backend for the Sematext OTel end-to-end demo.
  *
  * Two endpoints:
- *   GET  /api/data                — returns records from the fake DB.
+ *   GET  /api/data                : returns records from the fake DB.
  *                                   Auto-instrumented Express span +
  *                                   manual db.query span underneath.
  *
- *   POST /api/otel-proxy/v1/traces — receives OTLP/HTTP protobuf payloads
- *                                    from the browser frontend (same-origin,
- *                                    so no CORS issue) and forwards them to
- *                                    Sematext's managed OTLP endpoint with
- *                                    the X-API-TOKEN header attached.
+ *   POST /api/otel-proxy/v1/traces: receives OTLP/HTTP payloads from the
+ *                                   browser frontend and forwards them to
+ *                                   Sematext's managed OTLP endpoint with
+ *                                   the X-API-TOKEN header attached, so the
+ *                                   App token never ships in the browser
+ *                                   bundle.
  */
 
 const express = require('express');
@@ -27,7 +28,7 @@ const port = parseInt(process.env.PORT || '3000', 10);
 app.disable('etag');
 
 const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-  || 'https://otlp-receiver.eu.sematext.com';
+  || 'https://otlp-receiver.sematext.com';
 const token = process.env.SEMATEXT_TRACING_TOKEN;
 
 // CORS is only needed if the frontend runs on a different origin from this
@@ -42,7 +43,7 @@ app.get('/api/data', async (req, res) => {
 
 // Proxy OTLP/HTTP from the browser to Sematext.
 // Accepts any payload format the browser ships (the OTel HTTP exporter
-// defaults to JSON in browsers, protobuf in Node — be agnostic) and
+// defaults to JSON in browsers, protobuf in Node, so be agnostic) and
 // forwards the body untouched with the Content-Type and Content-Encoding
 // preserved and the Sematext-specific X-API-TOKEN header attached.
 app.post(
