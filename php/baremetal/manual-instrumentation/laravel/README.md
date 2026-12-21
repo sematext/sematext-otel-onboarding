@@ -302,6 +302,8 @@ $activeRequests->add(-1, ['endpoint' => '/']);  // Decrement
 
 `OtelConfig` always exports OTLP over HTTP with protobuf. Laravel settings (`APP_KEY`, `SESSION_DRIVER`, `CACHE_STORE`, `LOG_CHANNEL`) live in `.env`, created from `.env.example`.
 
+**Metric temporality**: Sematext stores sums as reported, so `OtelConfig.php` passes `TemporalityPreference::delta()` to the `MetricExporter` and counters and histograms are sent as deltas. A directly constructed `MetricExporter` does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so that variable has no effect here.
+
 ## Comparing with Auto-Instrumentation
 
 | Feature | Auto-Instrumentation | Manual Instrumentation |

@@ -327,6 +327,8 @@ emitLog(Severity.ERROR, "Failed to process request",
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Yes | `http://localhost:4328/v1/logs` | OTLP endpoint for logs |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `http/protobuf` | OTLP protocol |
 
+**Metric temporality**: Sematext stores sums as reported, so `OpenTelemetryConfig.java` builds the metric exporter with `AggregationTemporalitySelector.deltaPreferred()` and counters and histograms are sent as deltas. The exporter builder does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so that variable has no effect here.
+
 ## Viewing Custom Spans
 
 In Sematext Tracing App, you'll see:

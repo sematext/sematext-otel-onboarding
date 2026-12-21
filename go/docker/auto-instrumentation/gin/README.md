@@ -122,6 +122,7 @@ Set in [`docker-compose.yaml`](docker-compose.yaml), sourced from `.env`:
 | `SEMATEXT_OTLP_ENDPOINT` | both | Sematext managed OTLP receiver base URL for your region (US default) |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | obi | Tracing App token |
 | `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | obi | Monitoring App token |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | obi | `delta`: send counters and histograms as deltas (Sematext stores sums as reported). OBI's metric exporter reads it directly; Config v2 does not accept `temporality_preference` in the file |
 | `OTEL_SERVICE_NAME` | go-app | Service identity in Sematext. OBI reads it from the go-app process environment, so traces, metrics and logs share it |
 | `OTEL_RESOURCE_ATTRIBUTES` | go-app | `service.version=1.0.0,deployment.environment.name=development`, also read by OBI from the process |
 | `OTEL_EXPORTER_OTLP_LOGS_*` | go-app | Logs endpoint (`${SEMATEXT_OTLP_ENDPOINT}/v1/logs`) and token for the app's own log export |

@@ -140,6 +140,7 @@ php-app:
     - OTEL_LOGS_EXPORTER=otlp
     - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://sematext-agent:4338/v1/traces
     - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://sematext-agent:4318/v1/metrics
+    - OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
     - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://sematext-agent:4328/v1/logs
   depends_on:
     - sematext-agent
@@ -250,6 +251,7 @@ docker-compose up -d
 | `OTEL_LOGS_EXPORTER` | `otlp` | Exporter type for logs |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://sematext-agent:4338/v1/traces` | Traces endpoint (Docker DNS) |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://sematext-agent:4318/v1/metrics` | Metrics endpoint (Docker DNS) |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `delta` | Send counters and histograms as deltas (Sematext stores sums as reported) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://sematext-agent:4328/v1/logs` | Logs endpoint (Docker DNS) |
 | `APP_KEY` | from your shell | Laravel encryption key, generate your own |
 | `SESSION_DRIVER` | `array` | In-memory sessions, no database needed |

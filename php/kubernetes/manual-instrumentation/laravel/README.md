@@ -124,6 +124,8 @@ env:
 
 The Helm release `sematext-agent` in namespace `sematext` creates the Service `sematext-agent`. `OtelConfig.php` uses each per-signal endpoint as-is, so it includes the `/v1/<signal>` path.
 
+**Metric temporality**: Sematext stores sums as reported, so `OtelConfig.php` passes `TemporalityPreference::delta()` to the `MetricExporter` and counters and histograms are sent as deltas. A directly constructed `MetricExporter` does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so that variable has no effect here.
+
 ### Key Differences from Auto-Instrumentation
 
 - No `ext-opentelemetry` extension and no `opentelemetry-auto-laravel`: only the manual spans are created

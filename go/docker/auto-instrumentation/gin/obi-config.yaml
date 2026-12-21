@@ -28,6 +28,9 @@ tracer_provider:
             encoding: protobuf
 
 # Metrics: OTLP/HTTP protobuf (the only encoding OBI accepts for metrics).
+# Temporality is not set here: OBI v1.0.1 rejects temporality_preference under
+# Config v2. docker-compose.yaml sets OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta,
+# which the OTLP metric exporter reads directly.
 meter_provider:
   readers:
     - periodic:

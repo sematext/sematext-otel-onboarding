@@ -324,6 +324,8 @@ docker-compose up -d
 | `LOG_CHANNEL` | `stderr` | Laravel logs to container output |
 | `PORT` | `8080` | Application port |
 
+**Metric temporality**: Sematext stores sums as reported, so `OtelConfig.php` passes `TemporalityPreference::delta()` to the `MetricExporter` and counters and histograms are sent as deltas. A directly constructed `MetricExporter` does not read `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, so that variable has no effect here.
+
 ### Agent Container
 
 | Variable | Value | Description |

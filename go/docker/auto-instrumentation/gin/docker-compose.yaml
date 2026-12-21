@@ -50,6 +50,11 @@ services:
       # directly at runtime, so they never need to appear in the config file.
       - OTEL_EXPORTER_OTLP_TRACES_HEADERS=X-API-TOKEN=${SEMATEXT_TRACES_TOKEN:?set SEMATEXT_TRACES_TOKEN in .env}
       - OTEL_EXPORTER_OTLP_METRICS_HEADERS=X-API-TOKEN=${SEMATEXT_MONITORING_TOKEN:?set SEMATEXT_MONITORING_TOKEN in .env}
+
+      # Sematext stores sums as reported, so send counters and histograms as
+      # deltas. OBI's OTLP metric exporter reads this variable directly at
+      # runtime; Config v2 rejects temporality_preference in obi-config.yaml.
+      - OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
     volumes:
       - /sys/kernel/debug:/sys/kernel/debug
       - /sys/fs/bpf:/sys/fs/bpf

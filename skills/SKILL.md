@@ -71,6 +71,9 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS=X-API-TOKEN=<tracing-app-token>
 export OTEL_EXPORTER_OTLP_LOGS_HEADERS=X-API-TOKEN=<logs-app-token>
 export OTEL_EXPORTER_OTLP_METRICS_HEADERS=X-API-TOKEN=<monitoring-app-token>
 
+# Sematext stores sums as reported: send counters and histograms as deltas.
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
+
 # Resource attributes: service.name is what shows up in the UI.
 # There is no OTEL_SERVICE_VERSION env var in the OTel spec; set the version as a resource attribute.
 export OTEL_SERVICE_NAME=my-service
@@ -78,6 +81,8 @@ export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 ```
 
 The managed endpoint serves `/v1/traces`, `/v1/metrics` and `/v1/logs`. SDKs append that path to `OTEL_EXPORTER_OTLP_ENDPOINT` themselves, but use a per-signal `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` verbatim: if the user sets one of those instead, it must include the path (for example `https://otlp-receiver.sematext.com/v1/traces`).
+
+`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` is required whenever metrics are sent: OTel SDKs default to cumulative, and Sematext stores sums as reported, so cumulative counters and histograms chart as ever-growing lines. Code that builds the metric exporter directly may ignore the variable (Java `OtlpHttpMetricExporter.builder()`, PHP `new MetricExporter(...)`); there, set delta in code as the Java and PHP manual examples do.
 
 If the user is on auto-instrumentation, this env block plus the SDK's auto-instrumentation hook is all they need. If manual, they additionally need the SDK init code from the reference example.
 
@@ -103,6 +108,7 @@ Default gRPC ports are one lower: traces `4337`, metrics `4317`, logs `4327`.
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4338/v1/traces
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4318/v1/metrics
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4328/v1/logs
 
 export OTEL_SERVICE_NAME=my-service

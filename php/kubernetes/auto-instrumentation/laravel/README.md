@@ -139,6 +139,8 @@ spec:
           value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
         - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
           value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+        - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+          value: "delta"
         - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
           value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
         - name: APP_KEY
@@ -182,6 +184,8 @@ Uses Kubernetes DNS for traces, metrics and logs:
   value: "http://sematext-agent.sematext.svc.cluster.local:4338/v1/traces"
 - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
   value: "http://sematext-agent.sematext.svc.cluster.local:4318/v1/metrics"
+- name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+  value: "delta"
 - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
   value: "http://sematext-agent.sematext.svc.cluster.local:4328/v1/logs"
 ```

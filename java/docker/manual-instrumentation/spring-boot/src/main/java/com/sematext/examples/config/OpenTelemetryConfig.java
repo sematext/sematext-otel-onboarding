@@ -13,6 +13,7 @@ import io.opentelemetry.sdk.autoconfigure.ResourceConfiguration;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
+import io.opentelemetry.sdk.metrics.export.AggregationTemporalitySelector;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
@@ -70,9 +71,12 @@ public class OpenTelemetryConfig {
             .setResource(resource)
             .build();
 
-        // Configure metrics exporter
+        // Configure metrics exporter. Sematext stores sums as reported, so counters and
+        // histograms are sent as deltas. The exporter builder does not read
+        // OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE, so delta is set here.
         OtlpHttpMetricExporter metricExporter = OtlpHttpMetricExporter.builder()
             .setEndpoint(metricsEndpoint)
+            .setAggregationTemporalitySelector(AggregationTemporalitySelector.deltaPreferred())
             .build();
 
         // Configure meter provider with periodic reader
