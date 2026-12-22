@@ -42,7 +42,7 @@ Ask the user, in order:
 
 - **One token per App.** Each Tracing / Logs / Monitoring App has its own token, wired as a separate signal-specific header. Signals with no header are skipped.
 - **Auth header.** Sematext recommends `X-API-TOKEN=<token>`. The managed endpoint also accepts `Authorization=Bearer <token>` ("Bearer" is case-sensitive; if both are sent, `X-API-TOKEN` wins). The env-var path below works uniformly across SDKs.
-- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint is an unknown token there, and the managed endpoint rejects traces, logs and metrics sent with it with `400` ("receiver rejected the payload"). Only the traces endpoint also checks the App type: a Logs or Monitoring App token on it gets the same `400`.
+- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint (or the reverse) is an unknown token there, and the managed endpoint rejects traces, logs and metrics sent with it with `400` ("receiver rejected the payload"), which the SDK logs as a failed export. Only the traces endpoint also checks the App type: a Logs or Monitoring App token on it gets the same `400`.
 
 ## Flow A — Managed OTLP endpoint
 
@@ -51,9 +51,9 @@ Ask the user, in order:
 | Region | Protocol | `OTEL_EXPORTER_OTLP_ENDPOINT` | `OTEL_EXPORTER_OTLP_PROTOCOL` |
 |---|---|---|---|
 | US | HTTP (default) | `https://otlp-receiver.sematext.com` | `http/protobuf` |
-| US | gRPC | `https://otlp-receiver-grpc.sematext.com:443` | `grpc` |
+| US | gRPC | `https://otlp-grpc-receiver.sematext.com:443` | `grpc` |
 | EU | HTTP (default) | `https://otlp-receiver.eu.sematext.com` | `http/protobuf` |
-| EU | gRPC | `https://otlp-receiver-grpc.eu.sematext.com:443` | `grpc` |
+| EU | gRPC | `https://otlp-grpc-receiver.eu.sematext.com:443` | `grpc` |
 
 ### Env-var block
 
@@ -205,7 +205,8 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 
 | Symptom | Likely cause |
 |---|---|
-| `400` "receiver rejected the payload" from managed endpoint | Token unknown in this region (wrong region, deleted or disabled App), or, on the traces endpoint only, a token of a non-Tracing App (for example a Logs App token in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`). gRPC returns `InvalidArgument` |
+| `400` "receiver rejected the payload" from managed endpoint | Token unknown in this region (wrong region, mistyped token, deleted or disabled App), or, on the traces endpoint only, a token of a non-Tracing App (for example a Logs App token in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`). gRPC returns `InvalidArgument` |
+| `401` from managed endpoint | No token reached it: the signal's header is missing or malformed. To skip a signal, set `OTEL_<SIGNAL>_EXPORTER=none` rather than leaving its header out |
 | Data lands in the wrong App | Only the traces endpoint rejects a token by App type; logs and metrics do not, so a mixed-up token is not reported. Check each `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS` carries that signal's App token |
 | `502` "failed to forward" from managed endpoint | Sematext could not reach a backend or could not check the token. Transient: exporters retry on their own |
 | `503` with `Retry-After` on traces | The Tracing App's daily span limit could not be checked. Transient: exporters retry after `Retry-After` |

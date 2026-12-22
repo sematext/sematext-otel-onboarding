@@ -202,7 +202,7 @@ env:
     fieldRef:
       fieldPath: metadata.name
 - name: OTEL_RESOURCE_ATTRIBUTES
-  value: "service.version=1.0.0,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
+  value: "service.version=1.0.0,deployment.environment.name=development,k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME)"
 ```
 
 This adds the service version plus namespace and pod information to all telemetry data.
