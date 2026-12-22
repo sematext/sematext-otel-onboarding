@@ -42,7 +42,8 @@ Ask the user, in order:
 
 - **One token per App.** Each Tracing / Logs / Monitoring App has its own token, wired as a separate signal-specific header. Signals with no header are skipped.
 - **Auth header.** Sematext recommends `X-API-TOKEN=<token>`. The managed endpoint also accepts `Authorization=Bearer <token>` ("Bearer" is case-sensitive; if both are sent, `X-API-TOKEN` wins). The env-var path below works uniformly across SDKs.
-- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint (or the reverse) is an unknown token there, and the managed endpoint rejects traces, logs and metrics sent with it with `400` ("receiver rejected the payload"), which the SDK logs as a failed export. Only the traces endpoint also checks the App type: a Logs or Monitoring App token on it gets the same `400`.
+- **Region-bound tokens.** US and EU have different endpoint hostnames, and a token belongs to one region. A US token against the EU endpoint (or the reverse) is rejected with HTTP 400 `receiver rejected the payload`, which the SDK logs as a failed export.
+- **Compression and size limits (managed endpoint).** HTTP and gRPC both accept `gzip` and `zstd`; recommend `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`, which every SDK supports. One export is capped at 20 MiB (HTTP: the body as sent, and 64 MiB after decompression; gRPC: the message after decompression). Over the cap the receiver answers `413` or `RESOURCE_EXHAUSTED` and the batch is lost: no exporter retries a `413`, and SDKs that retry `RESOURCE_EXHAUSTED` (Java's gRPC exporter) get the same answer. A single log record over 1 MiB (as JSON) is dropped on its own and the export still reports success. SDK span and log record batch processors (512 per export) stay well under the cap. For an OpenTelemetry Collector, cap batches with exporter-level `sending_queue.batch` (`sizer: bytes`, `max_size: 16777216`); on older Collectors without it, set `send_batch_max_size` on the deprecated `batch` processor (8192, lower for large records), since it is unbounded by default.
 
 ## Flow A — Managed OTLP endpoint
 
@@ -220,6 +221,8 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 | TLS errors against managed endpoint | Old SDK / system CA bundle missing — update OS certs or SDK. Do not "fix" this by disabling certificate verification or setting the exporter to insecure; that sends the App token over an unverified connection. |
 | `401 Unauthorized` from managed endpoint | No token header on that signal. Each signal needs its own `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`; `Authorization` must be `Bearer <token>` with capital B |
 | `404` from managed endpoint | Per-signal endpoint without the `/v1/<signal>` path |
+| `413` or gRPC `RESOURCE_EXHAUSTED` (`larger than max`) from managed endpoint | One export batch is over the 20 MiB limit. Lower the batch size; for a Collector, set `sending_queue.batch.max_size` on the exporter, or `send_batch_max_size` on the `batch` processor |
+| gRPC `RESOURCE_EXHAUSTED` with `daily span limit reached` | The Tracing App's daily span limit is reached (the gRPC form of the `429` row below); exports are rejected until 00:00 UTC |
 | `429 Too Many Requests` with `Retry-After` | The Tracing App's daily span limit is reached; `Retry-After` points at the next UTC midnight and exporters drop until then |
 | CORS errors (browser) | Requests through a proxy or a custom endpoint that drops the preflight; the managed endpoint itself allows any origin. See the e2e example for the backend-proxy pattern that keeps the token out of the browser |
 
