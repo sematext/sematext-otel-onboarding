@@ -19,14 +19,14 @@ Two hard rules when running this skill:
 
 **Never handle real token values.** Do not ask the user to paste an App token, and do not accept one if offered. Every env-var block you produce keeps the literal placeholders (`<tracing-app-token>`, etc.); the user substitutes real values themselves, outside the conversation. A token that appears in chat is in conversation history and agent context for good, and must be rotated in Sematext Cloud. If a user pastes one anyway, tell them to rotate it and continue with placeholders.
 
-**Never run the privileged commands.** The `sudo st-agent otel enable` commands in Flow B are for the user to run in their own shell. Print them for the user to copy; do not execute them, and do not offer to.
+**Never run the privileged commands.** The `st-agent otel enable` and agent restart commands in Flow B are for the user to run in their own shell. Print them for the user to copy; do not execute them, and do not offer to.
 
 ## Triage
 
 Ask the user, in order:
 
 1. **Which Sematext region?** US or EU.
-2. **Which App types are you wiring up?** Tracing, Logs, Monitoring — any combination. Each App has its own token; the user must have created the App(s) already in Sematext Cloud.
+2. **Which App types are you wiring up?** Tracing, Logs, Monitoring, in any combination. Each App has its own token; the user must have created the App(s) already in Sematext Cloud. For OTel metrics, the Monitoring App should be of type **OTel**: its built-in reports (JVM, .NET, Python, Node.js and Go runtimes, service health) read the metrics the OTel SDKs emit.
 3. **Which flow?**
    - **Managed OTLP endpoint** — service ships directly to `otlp-receiver.sematext.com` (or EU). Simpler. Default for new users.
    - **Sematext Agent** — service ships to a local Sematext Agent which forwards. Required if the agent is already deployed for infra monitoring and you want one collector for everything.
@@ -83,13 +83,25 @@ export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 
 The managed endpoint serves `/v1/traces`, `/v1/metrics` and `/v1/logs`. SDKs append that path to `OTEL_EXPORTER_OTLP_ENDPOINT` themselves, but use a per-signal `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` verbatim: if the user sets one of those instead, it must include the path (for example `https://otlp-receiver.sematext.com/v1/traces`).
 
+Over HTTP, payloads may be OTLP protobuf or OTLP JSON, uncompressed or compressed with `gzip` or `zstd` (`OTEL_EXPORTER_OTLP_COMPRESSION=gzip` works), and a request body over 20 MiB is rejected with `413`. gRPC also accepts `gzip` and `zstd`, and rejects a message over 20 MiB with `ResourceExhausted`.
+
 `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` is required whenever metrics are sent: OTel SDKs default to cumulative, and Sematext stores sums as reported, so cumulative counters and histograms chart as ever-growing lines. Code that builds the metric exporter directly may ignore the variable (Java `OtlpHttpMetricExporter.builder()`, PHP `new MetricExporter(...)`); there, set delta in code as the Java and PHP manual examples do.
+
+### How Sematext stores OTel signals
+
+This is how the managed endpoint stores data. Metric names and tags are the same through the Sematext Agent (Flow B), except that the agent drops exponential histograms and summaries entirely. The log layout below is confirmed for the managed endpoint only.
+
+- **Metrics** are written under the measurement `otel`. `.`, space, `,` and `=` in metric names and in data point attribute keys are replaced by `_` (`http.server.request.duration` becomes `http_server_request_duration`). A gauge or sum is one field named after the metric; histograms and summaries are several fields with a suffix that keeps its dot: `<name>.count`, `<name>.sum`, `<name>.min`, `<name>.max`, and for histograms `<name>.bucket`.
+  - Tags kept: `service.name`, `process.runtime.name` (as `runtime`), `process.runtime.version` (as `runtime.version`), the host name (as `os.host`) and the data point attributes. Other resource and scope attributes, including `service.version` and `deployment.environment`, are not kept on metrics.
+  - Histograms keep count, sum, min, max and their buckets (tagged `le`). Exponential histograms keep count, sum, min and max but no buckets; summaries keep count and sum but no quantiles. Prefer explicit-bucket histograms when percentiles matter.
+- **Logs** keep log record attributes under their own names and resource attributes under a `resource.` prefix, so the service name is `resource.service.name`. Body goes to `message`, the event name to `eventName`, severity to `severity` and `severityNumber` (a record with only a severity number gets `severity` derived from it: `trace`, `debug`, `info`, `warn`, `error` or `fatal`), and the record's trace and span ids to `traceId` and `spanId`. A single log record over 1 MiB is dropped without an error to the client.
+- **Host name** is stored as `os.host`. Traces take the first of `net.host.name`, `hostname`, `host.name`. Metrics take resource `os.host`, `net.host.name`, `hostname` or `host.name`, else the same keys on the data point. Logs take `os.host.raw`, `os.host`, `host.name`, `net.host.name`, from the log record attributes first, then the resource.
 
 If the user is on auto-instrumentation, this env block plus the SDK's auto-instrumentation hook is all they need. If manual, they additionally need the SDK init code from the reference example.
 
 ## Flow B — Sematext Agent
 
-The service ships to the locally-running Sematext Agent, which forwards to Sematext Cloud. No token in the service config — the agent already has one.
+The service ships to the locally-running Sematext Agent, which forwards to Sematext Cloud. No token in the service config: the agent holds the App tokens, set once with `st-agent otel token-groups add` (below).
 
 ### Default ports
 
@@ -102,6 +114,8 @@ The service ships to the locally-running Sematext Agent, which forwards to Semat
 These are signal-specific, so the umbrella `OTEL_EXPORTER_OTLP_ENDPOINT` is not used here; the per-signal `OTEL_EXPORTER_OTLP_*_ENDPOINT` env vars are. SDKs use per-signal endpoints verbatim, so include the `/v1/<signal>` path. The agent also accepts POSTs to `/`, but the spec-shaped path keeps the config portable to the managed endpoint.
 
 Default gRPC ports are one lower: traces `4337`, metrics `4317`, logs `4327`.
+
+On Kubernetes, point the per-signal endpoints at the agent Service instead of `localhost` (the address the Sematext Cloud setup screen shows): `http://st-agent-sematext-agent.sematext.svc.cluster.local:<port>/v1/<signal>`.
 
 ### Env-var block
 
@@ -116,15 +130,24 @@ export OTEL_SERVICE_NAME=my-service
 export OTEL_RESOURCE_ATTRIBUTES=service.version=1.0.0
 ```
 
-**For the user to run**, once per signal type they want. These reconfigure a system service and need root, so the user runs them in their own shell. Present them for copying and do not execute them:
+**For the user to run**, once per signal type they want. These reconfigure a system service and need root, and the second command takes an App token, so the user runs them in their own shell. Present them for copying with the placeholders intact and do not execute them. Linux, for traces:
 
 ```bash
 sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type traces
-sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type metrics
-sudo /opt/spm/spm-monitor/bin/st-agent otel enable --type logs
+sudo /opt/spm/spm-monitor/bin/st-agent otel token-groups add --token-group "my-otel-group" --type traces --token "<tracing-app-token>"
+sudo /opt/spm/spm-monitor/bin/st-agent otel services add --all-services --token-group "my-otel-group"
+sudo systemctl restart sematext-agent
 ```
 
-Each opens a local OTLP listener on the port above. Those ports are plaintext HTTP and unauthenticated, meant for same-host traffic only, so the agent should be reachable from localhost and not exposed across the network. Verify against the [Sematext Agent OpenTelemetry docs](https://sematext.com/docs/agents/sematext-agent/opentelemetry/) before running, since paths and flags vary by agent version.
+Repeat the first two commands with `--type metrics` and `<monitoring-app-token>`, or `--type logs` and `<logs-app-token>`, for each further signal; the `services add` and restart commands run once at the end. On macOS and Windows the binary and the restart differ:
+
+| Host | Binary | Restart |
+|---|---|---|
+| Linux | `sudo /opt/spm/spm-monitor/bin/st-agent` | `sudo systemctl restart sematext-agent` |
+| macOS | `sudo st-agent` | `sudo st-agent macos-service restart` |
+| Windows (PowerShell or CMD) | `st-agent-amd64` | `st-agent-amd64 windows-service restart` |
+
+`otel enable` opens a local OTLP listener on the port above. Those ports are plaintext HTTP and unauthenticated, meant for same-host (or, on Kubernetes, in-cluster) traffic only, so the agent must not be exposed beyond that. Verify against the [Sematext Agent OpenTelemetry docs](https://sematext.com/docs/agents/sematext-agent/opentelemetry/) before running, since paths and flags vary by agent version.
 
 ## Reference examples in this repo
 
@@ -174,8 +197,8 @@ Within 60 seconds of starting the instrumented service:
 | Signal | Where to look |
 |---|---|
 | Traces | Tracing App → Services → look for the `service.name` you set |
-| Metrics | Monitoring App → look for the OTel metric names emitted by your SDK |
-| Logs | Logs App → filter by `service.name` |
+| Metrics | OTel Monitoring App → the runtime report for the user's language, or a chart on the `otel` measurement with the metric name (dots replaced by `_`, plus `.count`/`.sum` etc. for histograms) |
+| Logs | Logs App → filter by `resource.service.name` (managed endpoint; through the agent, check the field list of a received record) |
 
 If nothing arrives, loop until it does: match the symptom in Troubleshooting below, apply the fix, restart the instrumented service, then re-check the table above after 60s. If two passes produce no data, drop to the narrowest test you can (one signal, `OTEL_LOG_LEVEL=debug` for exporter errors) before changing anything else.
 
@@ -183,11 +206,16 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 
 | Symptom | Likely cause |
 |---|---|
-| Managed endpoint answers `400 receiver rejected the payload` | The token is not valid for that signal in that region: wrong region, another App type's token (e.g. Logs token in the traces header), or a mistyped token |
-| Managed endpoint answers `401` | No token reached it: the signal's header is missing or malformed. To skip a signal, set `OTEL_<SIGNAL>_EXPORTER=none` rather than leaving its header out |
+| `400` "receiver rejected the payload" from managed endpoint | Token unknown in this region (wrong region, mistyped token, deleted or disabled App), or, on the traces endpoint only, a token of a non-Tracing App (for example a Logs App token in `OTEL_EXPORTER_OTLP_TRACES_HEADERS`). gRPC returns `InvalidArgument` |
+| `401` from managed endpoint | No token reached it: the signal's header is missing or malformed. To skip a signal, set `OTEL_<SIGNAL>_EXPORTER=none` rather than leaving its header out |
+| Some log records never arrive, others from the same service do | A record over 1 MiB is dropped by the managed endpoint and the export still succeeds. Shorten or split very large log messages and attributes |
+| Data lands in the wrong App | Only the traces endpoint rejects a token by App type; logs and metrics do not, so a mixed-up token is not reported. Check each `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS` carries that signal's App token |
+| `502` "failed to forward" from managed endpoint | Sematext could not reach a backend or could not check the token. Transient: exporters retry on their own |
+| `503` with `Retry-After` on traces | The Tracing App's daily span limit could not be checked. Transient: exporters retry after `Retry-After` |
+| `413` from managed endpoint (gRPC: `ResourceExhausted`) | Request body or gRPC message over 20 MiB, or too large once decompressed: lower the batch size (`OTEL_BSP_MAX_EXPORT_BATCH_SIZE` for spans, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` for logs) or, for metrics, export more often (`OTEL_METRIC_EXPORT_INTERVAL`) or with fewer attributes |
 | Traces but no metrics | Auto-instrumentation doesn't enable metrics in all SDKs by default; check SDK-specific flag. PHP auto-instrumentation (Laravel) records no metrics at all |
 | Auto-instrumented but no logs | Logs endpoint not set (the SDK then posts to `localhost:4318`, the agent's metrics port), or `OTEL_LOGS_EXPORTER=none`, or the app logs through a logger the auto-instrumentation does not hook (Node.js: use pino or winston; Python: stdlib `logging`). Go `otelc` and `OBI` have limited log support; use manual. |
-| `Connection refused` on agent ports | Agent not running, or `st-agent otel enable --type <signal>` not run for that signal |
+| `Connection refused` on agent ports | Agent not running, `st-agent otel enable --type <signal>` not run for that signal, or the agent not restarted after it. If the port answers but no data shows, check the `token-groups add` and `services add` steps |
 | `Connection refused` on managed endpoint | Wrong protocol (gRPC URL with HTTP protocol setting or vice versa) |
 | Traces dropped intermittently | Batch size or queue full — bump `OTEL_BSP_MAX_QUEUE_SIZE` |
 | TLS errors against managed endpoint | Old SDK / system CA bundle missing — update OS certs or SDK. Do not "fix" this by disabling certificate verification or setting the exporter to insecure; that sends the App token over an unverified connection. |
@@ -202,7 +230,7 @@ If nothing arrives, loop until it does: match the symptom in Troubleshooting bel
 
 - Tracing App → set up a few starter alert rules (the platform now ships defaults: high response time, error count, HTTP 5xx, slow DB ops, volume anomaly, error rate anomaly).
 - Monitoring App → if the user also runs the Sematext Agent for infrastructure, the OTel metrics will correlate with infra metrics automatically.
-- Logs App → if the user wants logs correlated with traces, ensure `traceId` / `spanId` are emitted with each log record (manual instrumentation gives full control over this).
+- Logs App → if the user wants logs correlated with traces, ensure the log records carry trace and span ids. OTel log bridges set them from the active span (Sematext stores them as `traceId` / `spanId`); custom log pipelines must set them on the record themselves.
 
 ## Resources
 
